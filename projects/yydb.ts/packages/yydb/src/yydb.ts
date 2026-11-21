@@ -508,6 +508,16 @@ export class Yydb {
         return guard(() => db.compactSchemas(budget), { phase: 'execute', execution: 'replied' });
     }
 
+    /** Start host-scheduled convergence for deferred migrations. */
+    startBackgroundCompaction(intervalMs = 5_000, budget = 256): void {
+        this.requireOpen('startBackgroundCompaction').startBackgroundCompaction(intervalMs, budget);
+    }
+
+    /** Stop the background compaction timer, if one is running. */
+    stopBackgroundCompaction(): void {
+        this.requireOpen('stopBackgroundCompaction').stopBackgroundCompaction();
+    }
+
     /** Query builder over one VOS table descriptor; types derive from `Infer<T>`. */
     table<T extends TableDescriptor>(descriptor: T): TableQuery<T> {
         const db = this.requireOpen('table');

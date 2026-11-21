@@ -461,6 +461,7 @@ export class Database {
     readonly path: string;
     private readonly native: ReturnType<ReturnType<typeof loadNative>['Database']['open']>;
     private readonly microRegistry: MicroSessionRegistry;
+    private compactionTimer: ReturnType<typeof setInterval> | null = null;
 
     private constructor(
         dbPath: string,
@@ -840,7 +841,36 @@ export class Database {
      * to another process) need this deterministic release point. Methods
      * called after `close()` fail with a closed-handle error.
      */
+    /**
+     * Start background convergence for rows left behind by a deferred migration.
+     *
+     * Reads stay side-effect free; this timer only calls {@link compactSchemas}.
+     * The timer is unref'd so it never keeps a Node host alive on its own. Stop
+     * it explicitly with {@link stopBackgroundCompaction}; closing the database
+     * also stops it.
+     */
+    startBackgroundCompaction(intervalMs = 5_000, budget = 256): void {
+        this.stopBackgroundCompaction();
+        const timer = setInterval(() => {
+            void this.compactSchemas(budget).catch(() => undefined);
+        }, intervalMs);
+        timer.unref?.();
+        this.compactionTimer = timer;
+    }
+
+    /** Stop the optional background compaction timer. */
+    stopBackgroundCompaction(): void {
+        if (this.compactionTimer) {
+            clearInterval(this.compactionTimer);
+            this.compactionTimer = null;
+        }
+    }
+
+    /**
+     * Close the database and release every native resource.
+     */
     async close(): Promise<void> {
+        this.stopBackgroundCompaction();
         this.native.close();
     }
 }
