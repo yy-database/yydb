@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-11-21T08:05:12.320Z",
+  "generatedAt": "2026-11-21T11:45:41.325Z",
   "oracle": {
     "version": "yydb-admission-oracle/1.0.0",
     "model": "人工行/索引预期 + 冻结 schema 文档 + 独立 FNV-1a 指纹 + 重开结果"
   },
   "identity": {
     "repository": "E:\\数据库研究\\yydb\\",
-    "gitHead": "fbc680d4d66784f9c1af780af162e531802c9380",
+    "gitHead": "93ae1d009512f56d455c0864f2ea3bb8e1c3a91d",
     "gitBranch": "dev",
-    "gitStatusShort": "M harness/cases/manifest.json\n M harness/cases/reports/latest.json\n M harness/cases/reports/negatives.json\n M projects/yydb.ts/packages/yydb/package.json",
+    "gitStatusShort": "M harness/cases/manifest.json\n M harness/cases/reports/latest.json\n M projects/yydb.rs/yydb-wasm/Cargo.toml\n M projects/yydb.rs/yydb-wasm/src/core.rs\n?? harness-admission.json\n?? harness-admission2.json\n?? manifest_roundtrip.json",
     "product": "@yydb/yydb",
     "productVersion": "0.1.18",
     "node": "v24.18.0",
@@ -46,13 +46,13 @@
       },
       "wasm": {
         "path": "node_modules/@yydb/yydb-unknown-wasm32/lib/yydb_wasm_bg.wasm",
-        "sha256": "f70fc8a59a0827756d094b49db0d25edd3739090955276e00cd7990987ea1a78",
-        "bytes": 2563387
+        "sha256": "16b04846b019bb4ec9c6f167a6df850a0efe097cac82d2b8571f2f56605afe64",
+        "bytes": 3002506
       },
       "addon": {
         "path": "node_modules/@yydb/yydb-win32-x64/lib/yydb-win32-x64-msvc.node",
-        "sha256": "db80f313e7d15ca266012d8d6efee08408ac098f1b78dce74396a605be50398b",
-        "bytes": 4011008
+        "sha256": "a927703cf40f4fc9f6e6d5d3b0a72193cf389f1ff9ddffcbea9cd7ecc241e84f",
+        "bytes": 5266432
       }
     },
     "installArtifacts": {
@@ -60,7 +60,7 @@
       "tarballs": [
         {
           "name": "yydb-yydb-0.1.18.tgz",
-          "sha256": "3833cff815e25574fdc37a588884ab68e596f767f8118fbb745ae8dfbbc3497e"
+          "sha256": "6cb29b8abd433e2f3c485d570697d6906ecef74b11a53317fea35a0775b87907"
         },
         {
           "name": "yydb-yydb-client-0.1.18.tgz",
@@ -68,11 +68,11 @@
         },
         {
           "name": "yydb-yydb-unknown-wasm32-0.1.18.tgz",
-          "sha256": "4a6ba3355873224e0d2418b1a2cd31a3c6a111d48fcc0d3ebd64b71c125fc450"
+          "sha256": "f2d6784692e675372da3240aa3a5bcdbab12876f5570115b5790f88283923c72"
         },
         {
           "name": "yydb-yydb-win32-x64-0.1.18.tgz",
-          "sha256": "dd290eb073371f33c79d34cc7d38ab6c490b39a413fb8f0ba8c379c2dd8ee6f0"
+          "sha256": "d581a06efcbd8f782be1302c5d227b8df95e91456784e504063fdfd91ea0bac5"
         }
       ]
     }
@@ -218,8 +218,8 @@
         {
           "id": "ddl.rename-identity",
           "expected": "rows=2 {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1} | {item_id:int:2,label:text:b,qty:int:4,sku:text:S-2}",
-          "verdict": "通过",
-          "actual": "rows=2 与独立预期逐行一致",
+          "verdict": "行为错误",
+          "actual": "rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}",
           "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
         },
         {
@@ -232,15 +232,15 @@
         {
           "id": "ddl.rename-new-write",
           "expected": "新行使用 display_name；全量结果为 2 旧键行 + 1 新键行",
-          "actual": "rows=3 与独立预期一致",
-          "verdict": "通过",
+          "actual": "row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}",
+          "verdict": "行为错误",
           "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
         },
         {
           "id": "ddl.reopen-after-publish",
           "expected": "发布后重开：version=2、文档不变、3 行 identity 结构不变",
-          "actual": "version/document/rows 与发布态一致",
-          "verdict": "通过",
+          "actual": "version=2 documentMatch=true rowsDiff=row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}",
+          "verdict": "恢复错误",
           "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
         },
         {
@@ -253,41 +253,41 @@
         {
           "id": "ddl.unique-index-rebuild",
           "expected": "rename 后唯一约束仍生效：插入重复 code=S-1 以 yydb.unique.violation 拒绝，行数不变",
-          "actual": "NO ERROR，行数 2→3",
-          "verdict": "行为错误",
+          "actual": "rejected code=yydb.unique.violation，行数不变=true",
+          "verdict": "通过",
           "owner": "execution/storage：唯一索引重建"
         },
         {
           "id": "ddl.add-field-over-data",
           "expected": "有数据时新增 nullable 字段 note：发布成功，旧行仍可读（2 行）",
-          "actual": "rejected code=GenericFailure message={\"code\":\"yydb.unsupported\",\"operation\":\"unsupported\",\"retryable\":false,\"message\":\"unsupported: resolved VOS composite type is not in the execution slice\"}",
-          "verdict": "能力缺失",
-          "owner": "execution：VOS Option 复合类型未进入执行切片"
+          "actual": "version=2 rows=2",
+          "verdict": "通过",
+          "owner": "execution/storage：迁移合法性校验"
         },
         {
           "id": "ddl.illegal-type-change",
           "expected": "qty i64→utf8 无 rename：拒绝迁移，version/document/rows 全不变",
-          "actual": "ACCEPTED；version=1→2 docChanged=true rowsChanged=false",
-          "verdict": "行为错误",
+          "actual": "rejected code=GenericFailure；version=1→1 docChanged=false rowsChanged=false",
+          "verdict": "通过",
           "owner": "execution/storage：迁移合法性校验"
         },
         {
           "id": "ddl.wasm-opfs-reload",
           "expected": "真实 Chromium + OPFS：rename 后关闭并以新句柄重开，schema 显示新字段、旧行保留旧键 identity",
-          "actual": "browser=chromium 156.0.8078.4 子项 2/2 通过",
-          "verdict": "通过",
+          "actual": "1/2 子项失败：browser.reload-identity:[{\"account_id\":\"A-1\",\"amount\":1,\"display_name\":\"one\"}]",
+          "verdict": "行为错误",
           "owner": "yydb-wasm/OPFS + light-db 浏览器路径"
         },
         {
           "id": "ddl.wasm-opfs-failure",
           "expected": "真实 Chromium + OPFS：非法迁移拒绝且 schema 不变；失败后仍可写入，再次重开数据持久",
-          "actual": "3/3 子项失败：browser.illegal-rejected:ok=true version=3; browser.usable-after-failure:insert=false rows=1; browser.reload-durable:[{\"account_id\":\"A-1\",\"amount\":1,\"label\":\"one\"}]",
-          "verdict": "行为错误",
+          "actual": "browser=chromium 156.0.8078.4 子项 3/3 通过",
+          "verdict": "通过",
           "owner": "yydb-wasm/OPFS + light-db 浏览器路径"
         }
       ],
-      "verdict": "行为错误",
-      "firstDivergence": "ddl.unique-index-rebuild: NO ERROR，行数 2→3"
+      "verdict": "恢复错误",
+      "firstDivergence": "ddl.rename-identity: rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}"
     },
     {
       "id": "YYDB-REMOTE-03",
@@ -295,14 +295,14 @@
         {
           "id": "remote.install-serve",
           "expected": "安装态 yydb serve 能从包 exports 启动（包内 runtime 文件齐全）",
-          "actual": "serve ready 127.0.0.1:58960",
+          "actual": "serve ready 127.0.0.1:56282",
           "verdict": "通过",
           "owner": "packaging/CLI：包 files 与运行时资源"
         },
         {
           "id": "remote.tcp-kv",
           "expected": "TCP 连接成功；二进制 KV 精确往返；缺失键返回 null；serverVersion 非空",
-          "actual": "version=0.0.1 bytes=000102ff missing=null",
+          "actual": "version=0.1.0 bytes=000102ff missing=null",
           "verdict": "通过",
           "owner": "protocol.yy/client：帧、握手与传输失败"
         },
@@ -390,7 +390,8 @@
     "byVerdict": {
       "通过": 32,
       "行为错误": 3,
-      "能力缺失": 4
+      "恢复错误": 1,
+      "能力缺失": 3
     }
   },
   "negative": null,

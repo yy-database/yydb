@@ -34,6 +34,13 @@ getrandom = { workspace = true }
 # leaving the wasm target unbuildable.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom_v02 = { package = "getrandom", version = "0.2", features = ["js"] }
+# `database.cluster` reaches `rustls` -> `ring`. `ring` only implements its
+# system RNG for `wasm32-unknown-unknown` when this feature selects the
+# `getrandom` js backend, so the binding enables it here.
+ring = { version = "0.17", features = ["wasm32_unknown_unknown_js"] }
+# `rustls` gates `UnixTime::now` on `rustls-pki-types`' `web` backend for
+# `wasm32-unknown-unknown`; without it the cluster TLS surface fails to compile.
+rustls-pki-types = { version = "1", features = ["web"] }
 
 [dev-dependencies]
 serde_json = { workspace = true }

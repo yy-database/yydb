@@ -78,9 +78,19 @@ fn schema_fingerprint(document: &str) -> String {
     hash[..16.min(hash.len())].to_string()
 }
 
+/// Resolve a VOS schema document into the execution catalog without opening a
+/// connection. Boost exposes the contract resolver from `database.query` and
+/// the catalog lowering from `database.execution`; this keeps both halves wired
+/// together for the browser binding.
+fn execution_catalog(source: &str) -> Result<catalog::ExecutionCatalog> {
+    let contract = database::query::local::catalog::resolved_contract_from_document(source)
+        .map_err(|error| Error::Schema { message: error.to_string() })?;
+    catalog::execution_catalog_from_resolved_contract(&contract)
+}
+
 /// Parse and validate schema source (same semantics as `Connection::ensure_schema`).
 pub fn check_schema_source(source: &str) -> SchemaCheck {
-    match catalog::execution_catalog(source) {
+    match execution_catalog(source) {
         Ok(catalog) => {
             let table_count =
                 u32::try_from(catalog.types.iter().filter(|entry| entry.kind == ExecutionTypeKind::Table).count())
@@ -93,7 +103,7 @@ pub fn check_schema_source(source: &str) -> SchemaCheck {
 
 /// Read-only schema introspection JSON.
 pub fn introspect_schema_json(source: &str) -> String {
-    match catalog::execution_catalog(source) {
+    match execution_catalog(source) {
         Ok(catalog) => {
             let tables = catalog
                 .types

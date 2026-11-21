@@ -7,6 +7,44 @@
     "independence": "禁止用被测 engine 生成预期；fingerprint 由冻结文本在用例内重算"
   },
   "primaryLane": "install-state",
+  "identity": {
+    "boost": {
+      "source": "local git path patch（.cargo/config.toml，gitignored）",
+      "path": "E:/vmz 全栈开发/boost.rs",
+      "head": "ebc6253a902e042adce5dd7b458267b5c96cdd1f",
+      "published": false,
+      "ciPin": "59f0667fbffa421db601f50cfa2d646c4d8e3dba（Cargo.toml 仍按此 git rev 解析，未改动）",
+      "note": "本地 Boost path patch + 未发布 HEAD；不是 CI pin，也不是已发布版本。"
+    }
+  },
+  "evidence": {
+    "build": [
+      "node scripts/build-napi.mjs",
+      "node scripts/build-wasm.mjs（Boost mTLS 引入 rustls/ring 后需要 clang 在 PATH）",
+      "pnpm --filter @yydb/yydb-client build && pnpm --filter @yydb/yydb build"
+    ],
+    "run": "node harness/cases/run-business-admission.mjs --json",
+    "mode": "install",
+    "report": "harness/cases/reports/latest.json",
+    "generatedAt": "2026-11-21T11:45:41.325Z",
+    "summary": {
+      "cases": 3,
+      "lanes": 39,
+      "passing": 32,
+      "byVerdict": {
+        "通过": 32,
+        "行为错误": 3,
+        "恢复错误": 1,
+        "能力缺失": 3
+      }
+    },
+    "negatives": {
+      "vos-duplicate-accepted": "已区分",
+      "ddl-skip-rename-commit": "已区分",
+      "remote-auth-accept-wrong-token": "已区分",
+      "remote-missing-vos-lane": "已区分"
+    }
+  },
   "runBook": {
     "default": "node harness/cases/run-business-admission.mjs",
     "source": "node harness/cases/run-business-admission.mjs --source",
@@ -304,7 +342,24 @@
         "verdict": "通过",
         "firstDivergence": null
       },
-      "firstDivergence": null
+      "firstDivergence": null,
+      "evidence": {
+        "report": "harness/cases/reports/latest.json",
+        "command": "node harness/cases/run-business-admission.mjs --json",
+        "mode": "install",
+        "generatedAt": "2026-11-21T11:45:41.325Z",
+        "summary": {
+          "cases": 3,
+          "lanes": 39,
+          "passing": 32,
+          "byVerdict": {
+            "通过": 32,
+            "行为错误": 3,
+            "恢复错误": 1,
+            "能力缺失": 3
+          }
+        }
+      }
     },
     {
       "id": "YYDB-DDL-02",
@@ -363,10 +418,10 @@
           "fault": "rename 重写旧行、破坏 identity",
           "expected": "rows=2 {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1} | {item_id:int:2,label:text:b,qty:int:4,sku:text:S-2}",
           "observed": {
-            "verdict": "通过",
-            "actual": "rows=2 与独立预期逐行一致"
+            "verdict": "行为错误",
+            "actual": "rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}"
           },
-          "firstDivergence": null,
+          "firstDivergence": "rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}",
           "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
         },
         {
@@ -399,10 +454,10 @@
           "fault": "新字段写入失败或混合旧键行错误",
           "expected": "新行使用 display_name；全量结果为 2 旧键行 + 1 新键行",
           "observed": {
-            "verdict": "通过",
-            "actual": "rows=3 与独立预期一致"
+            "verdict": "行为错误",
+            "actual": "row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}"
           },
-          "firstDivergence": null,
+          "firstDivergence": "row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}",
           "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
         },
         {
@@ -417,10 +472,10 @@
           "fault": "发布后重开 schema/identity 漂移",
           "expected": "发布后重开：version=2、文档不变、3 行 identity 结构不变",
           "observed": {
-            "verdict": "通过",
-            "actual": "version/document/rows 与发布态一致"
+            "verdict": "恢复错误",
+            "actual": "version=2 documentMatch=true rowsDiff=row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}"
           },
-          "firstDivergence": null,
+          "firstDivergence": "version=2 documentMatch=true rowsDiff=row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}",
           "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
         },
         {
@@ -453,10 +508,10 @@
           "fault": "唯一索引未随 rename 重建",
           "expected": "rename 后唯一约束仍生效：插入重复 code=S-1 以 yydb.unique.violation 拒绝，行数不变",
           "observed": {
-            "verdict": "行为错误",
-            "actual": "NO ERROR，行数 2→3"
+            "verdict": "通过",
+            "actual": "rejected code=yydb.unique.violation，行数不变=true"
           },
-          "firstDivergence": "NO ERROR，行数 2→3",
+          "firstDivergence": null,
           "owner": "execution/storage：唯一索引重建"
         },
         {
@@ -471,10 +526,10 @@
           "fault": "有数据时新增 nullable 字段被拒绝",
           "expected": "有数据时新增 nullable 字段 note：发布成功，旧行仍可读（2 行）",
           "observed": {
-            "verdict": "能力缺失",
-            "actual": "rejected code=GenericFailure message={\"code\":\"yydb.unsupported\",\"operation\":\"unsupported\",\"retryable\":false,\"message\":\"unsupported: resolved VOS composite type is not in the execution slice\"}"
+            "verdict": "通过",
+            "actual": "version=2 rows=2"
           },
-          "firstDivergence": "rejected code=GenericFailure message={\"code\":\"yydb.unsupported\",\"operation\":\"unsupported\",\"retryable\":false,\"message\":\"unsupported: resolved VOS composite type is not in the execution slice\"}",
+          "firstDivergence": null,
           "owner": "execution：VOS Option 复合类型未进入执行切片"
         },
         {
@@ -489,10 +544,10 @@
           "fault": "非法类型变更被接受",
           "expected": "qty i64→utf8 无 rename：拒绝迁移，version/document/rows 全不变",
           "observed": {
-            "verdict": "行为错误",
-            "actual": "ACCEPTED；version=1→2 docChanged=true rowsChanged=false"
+            "verdict": "通过",
+            "actual": "rejected code=GenericFailure；version=1→1 docChanged=false rowsChanged=false"
           },
-          "firstDivergence": "ACCEPTED；version=1→2 docChanged=true rowsChanged=false",
+          "firstDivergence": null,
           "owner": "execution/storage：迁移合法性校验"
         },
         {
@@ -507,10 +562,10 @@
           "fault": "OPFS 重开后 schema/identity 丢失",
           "expected": "真实 Chromium + OPFS：rename 后关闭并以新句柄重开，schema 显示新字段、旧行保留旧键 identity",
           "observed": {
-            "verdict": "通过",
-            "actual": "browser=chromium 156.0.8078.4 子项 2/2 通过"
+            "verdict": "行为错误",
+            "actual": "1/2 子项失败：browser.reload-identity:[{\"account_id\":\"A-1\",\"amount\":1,\"display_name\":\"one\"}]"
           },
-          "firstDivergence": null,
+          "firstDivergence": "1/2 子项失败：browser.reload-identity:[{\"account_id\":\"A-1\",\"amount\":1,\"display_name\":\"one\"}]",
           "owner": "yydb-wasm/OPFS + light-db 浏览器路径"
         },
         {
@@ -525,19 +580,36 @@
           "fault": "非法迁移在浏览器被接受或失败后资源不可用",
           "expected": "真实 Chromium + OPFS：非法迁移拒绝且 schema 不变；失败后仍可写入，再次重开数据持久",
           "observed": {
-            "verdict": "行为错误",
-            "actual": "3/3 子项失败：browser.illegal-rejected:ok=true version=3; browser.usable-after-failure:insert=false rows=1; browser.reload-durable:[{\"account_id\":\"A-1\",\"amount\":1,\"label\":\"one\"}]"
+            "verdict": "通过",
+            "actual": "browser=chromium 156.0.8078.4 子项 3/3 通过"
           },
-          "firstDivergence": "3/3 子项失败：browser.illegal-rejected:ok=true version=3; browser.usable-after-failure:insert=false rows=1; browser.reload-durable:[{\"account_id\":\"A-1\",\"amount\":1,\"label\":\"one\"}]",
+          "firstDivergence": null,
           "owner": "yydb-wasm/OPFS + light-db 浏览器路径"
         }
       ],
-      "notes": "安装态复核：ddl.unique-index-rebuild 与 ddl.illegal-type-change 仍为行为错误，ddl.add-field-over-data 仍为能力缺失（yydb.unsupported）。三条均归 Boost 上游（database 执行/存储切片），本仓只保留精确红测，不做伪造修复。",
+      "notes": "安装态复核（本地 Boost HEAD ebc6253a path patch）：rename 后唯一约束重建、非法类型拒绝、有数据新增 nullable 字段均已转绿；但上游 bded622a 会在 rename 时把存量行键重写为新字段名，与冻结 identity 预期（旧行仍以旧键可读）分叉，ddl.rename-identity / rename-new-write / reopen-after-publish / wasm-opfs-reload 保持如实红测。",
       "observed": {
-        "verdict": "行为错误",
-        "firstDivergence": "ddl.unique-index-rebuild: NO ERROR，行数 2→3"
+        "verdict": "恢复错误",
+        "firstDivergence": "ddl.rename-identity: rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}"
       },
-      "firstDivergence": "ddl.unique-index-rebuild: NO ERROR，行数 2→3"
+      "firstDivergence": "ddl.rename-identity: rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}",
+      "evidence": {
+        "report": "harness/cases/reports/latest.json",
+        "command": "node harness/cases/run-business-admission.mjs --json",
+        "mode": "install",
+        "generatedAt": "2026-11-21T11:45:41.325Z",
+        "summary": {
+          "cases": 3,
+          "lanes": 39,
+          "passing": 32,
+          "byVerdict": {
+            "通过": 32,
+            "行为错误": 3,
+            "恢复错误": 1,
+            "能力缺失": 3
+          }
+        }
+      }
     },
     {
       "id": "YYDB-REMOTE-03",
@@ -561,9 +633,10 @@
           "expected": "安装态 yydb serve 能从包 exports 启动（包内 runtime 文件齐全）",
           "observed": {
             "verdict": "通过",
-            "actual": "serve ready 127.0.0.1:62733"
+            "actual": "serve ready 127.0.0.1:53856"
           },
-          "owner": "packaging/CLI：包 files 与运行时资源"
+          "owner": "packaging/CLI：包 files 与运行时资源",
+          "firstDivergence": null
         },
         {
           "id": "remote.tcp-kv",
@@ -578,9 +651,10 @@
           "expected": "TCP 连接成功；二进制 KV 精确往返；缺失键返回 null；serverVersion 非空",
           "observed": {
             "verdict": "通过",
-            "actual": "version=0.0.1 bytes=000102ff missing=null"
+            "actual": "version=0.1.0 bytes=000102ff missing=null"
           },
-          "owner": "protocol.yy/client：帧、握手与传输失败"
+          "owner": "protocol.yy/client：帧、握手与传输失败",
+          "firstDivergence": null
         },
         {
           "id": "remote.schema",
@@ -597,7 +671,8 @@
             "verdict": "通过",
             "actual": "version=1 head=\"table Note {\\n    @@note_id: i64,\\n    tex\""
           },
-          "owner": "execution/storage：远端 KV/schema 数据面"
+          "owner": "execution/storage：远端 KV/schema 数据面",
+          "firstDivergence": null
         },
         {
           "id": "remote.multi-client",
@@ -614,7 +689,8 @@
             "verdict": "通过",
             "actual": "c1SeesC2=true c2SeesC1=true c1AfterC2Close=true"
           },
-          "owner": "client：远端 VOS 能力面"
+          "owner": "client：远端 VOS 能力面",
+          "firstDivergence": null
         },
         {
           "id": "remote.capability-honesty",
@@ -631,7 +707,8 @@
             "verdict": "通过",
             "actual": "{\"kv\":{\"get\":true,\"put\":true},\"schema\":{\"ensure\":true,\"get\":true,\"migrate\":false},\"query\":false,\"prepared\":false,\"transactions\":false}"
           },
-          "owner": "client：远端 VOS 能力面"
+          "owner": "client：远端 VOS 能力面",
+          "firstDivergence": null
         },
         {
           "id": "remote.vos-table",
@@ -702,7 +779,8 @@
             "verdict": "通过",
             "actual": "code=yydb.client.transport_failure phase=execute message=kvPut: transport failed"
           },
-          "owner": "protocol.yy/client：帧、握手与传输失败"
+          "owner": "protocol.yy/client：帧、握手与传输失败",
+          "firstDivergence": null
         },
         {
           "id": "remote.ws-kv",
@@ -719,7 +797,8 @@
             "verdict": "通过",
             "actual": "value=ws-value"
           },
-          "owner": "protocol.yy/client：帧、握手与传输失败"
+          "owner": "protocol.yy/client：帧、握手与传输失败",
+          "firstDivergence": null
         },
         {
           "id": "remote.auth-reject",
@@ -736,7 +815,8 @@
             "verdict": "通过",
             "actual": "good=ok wrong=database.auth.token_invalid@connect"
           },
-          "owner": "database.server：认证与角色权限"
+          "owner": "database.server：认证与角色权限",
+          "firstDivergence": null
         },
         {
           "id": "remote.auth-roles",
@@ -753,15 +833,33 @@
             "verdict": "通过",
             "actual": "kv=ok schema=database.auth.insufficient_permission"
           },
-          "owner": "database.server：认证与角色权限"
+          "owner": "database.server：认证与角色权限",
+          "firstDivergence": null
         }
       ],
-      "notes": "安装态四个本地 tarball 装入全新消费者后，remote.install-serve 与 TCP/WS/认证/KV/schema 共 9 条 lane 通过；remote.vos-table/prepare/transaction 三条 lane 在安装态稳定以 yydb.unsupported 拒绝（execution=not-sent），据此保持“能力缺失”，未改写为通过。",
+      "notes": "安装态四包 tarball：KV/schema/认证/断线 9 条 lane 通过。remote.vos-table/prepare/transaction 仍在 execute 前以 yydb.unsupported 拒绝：Boost 上游修好的是 Rust database.client / yydb::client 的 YY wire 投影，本仓 TS YydbClient 仍硬编码 remoteVosGap，且 @yydb/yydb-client 尚无 Prepare/ExecutePrepared 帧；首次分叉在本仓 client.ts，未改写为通过。",
       "observed": {
         "verdict": "能力缺失",
         "firstDivergence": "remote.vos-table: rejected code=yydb.unsupported phase=execute execution=not-sent"
       },
-      "firstDivergence": "remote.vos-table: rejected code=yydb.unsupported phase=execute execution=not-sent"
+      "firstDivergence": "remote.vos-table: rejected code=yydb.unsupported phase=execute execution=not-sent",
+      "evidence": {
+        "report": "harness/cases/reports/latest.json",
+        "command": "node harness/cases/run-business-admission.mjs --json",
+        "mode": "install",
+        "generatedAt": "2026-11-21T11:45:41.325Z",
+        "summary": {
+          "cases": 3,
+          "lanes": 39,
+          "passing": 32,
+          "byVerdict": {
+            "通过": 32,
+            "行为错误": 3,
+            "恢复错误": 1,
+            "能力缺失": 3
+          }
+        }
+      }
     }
   ]
 }
