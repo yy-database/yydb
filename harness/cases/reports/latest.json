@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-11-21T12:40:11.462Z",
+  "generatedAt": "2026-11-21T14:10:56.382Z",
   "oracle": {
     "version": "yydb-admission-oracle/1.0.0",
     "model": "人工行/索引预期 + 冻结 schema 文档 + 独立 FNV-1a 指纹 + 重开结果"
   },
   "identity": {
     "repository": "E:\\数据库研究\\yydb\\",
-    "gitHead": "7a7346fd708e3822874bd41a850456d2c5385aeb",
+    "gitHead": "2c697a97134ff478eb3b5ee776c55acc25d15ee0",
     "gitBranch": "dev",
-    "gitStatusShort": "M harness/cases/browser/worker.js\n M harness/cases/cases/ddl.mjs\n M harness/cases/cases/remote.mjs\n M harness/cases/lib/oracle.mjs\n M harness/cases/manifest.json\n M harness/cases/reports/latest.json\n M projects/yydb.rs/yydb-napi/src/lib.rs\n M projects/yydb.ts/packages/yydb/src/api/database.ts\n M projects/yydb.ts/packages/yydb/src/client.ts\n M projects/yydb.ts/packages/yydb/src/index.ts\n M projects/yydb.ts/packages/yydb/src/native/binding.ts\n M projects/yydb.ts/packages/yydb/src/yydb.ts\n M projects/yydb.ts/packages/yydb/tests/authoring/constructor-authoring.test.ts\n?? install-check.json",
+    "gitStatusShort": "M harness/cases/reports/latest.json\n M projects/yydb.ts/packages/yydb/src/shared/envelope.ts\n M projects/yydb.ts/packages/yydb/tests/authoring/constructor-authoring.test.ts",
     "product": "@yydb/yydb",
     "productVersion": "0.1.18",
     "node": "v24.18.0",
@@ -41,8 +41,8 @@
       },
       "clientNode": {
         "path": "node_modules/@yydb/yydb-client/dist/node.js",
-        "sha256": "1f8ab57c46c80b2b9daec2b9a1d4ee8f9d520eeb8321c2f6991700c8296ec282",
-        "bytes": 1961
+        "sha256": "c7a3a003cd9366df4c238b3a85811c0f459ed67758b6f6ccb39fd77fe7bbbbd4",
+        "bytes": 2037
       },
       "wasm": {
         "path": "node_modules/@yydb/yydb-unknown-wasm32/lib/yydb_wasm_bg.wasm",
@@ -51,8 +51,8 @@
       },
       "addon": {
         "path": "node_modules/@yydb/yydb-win32-x64/lib/yydb-win32-x64-msvc.node",
-        "sha256": "8111fe974465de435c7dcf6938179b20cea9565a63e53a6bcf4a5e9516f782d7",
-        "bytes": 5348864
+        "sha256": "6e33c1a041298c6a667b550c2a4e5ab7334d41ab929006c76991d88f01b38f16",
+        "bytes": 5344768
       }
     },
     "installArtifacts": {
@@ -60,11 +60,11 @@
       "tarballs": [
         {
           "name": "yydb-yydb-0.1.18.tgz",
-          "sha256": "05094f285f2e5bb2131fd39c4df0dbf1d24793e567773522e3403713b965f8f6"
+          "sha256": "e89ba706f9bb8130e290e4d4f7ceb476ac549c9a8b8fadaac2139d75ebdcb997"
         },
         {
           "name": "yydb-yydb-client-0.1.18.tgz",
-          "sha256": "201805bb275ebc74bbdbbca55f455f6451941ff07c87267865d6f80c9a514087"
+          "sha256": "7859fc8547421c8b0f5404f081389c95b63258d20ef80d2f5e01087be270cc7b"
         },
         {
           "name": "yydb-yydb-unknown-wasm32-0.1.18.tgz",
@@ -72,132 +72,18 @@
         },
         {
           "name": "yydb-yydb-win32-x64-0.1.18.tgz",
-          "sha256": "663ae14ec1d6999815b5dfb8a33367f803083c9f305143c05ed2fba33add2c9c"
+          "sha256": "4be37a01f678c6c69e3fad4289b590d966aacbed5a051cd03abc1977811d3eef"
         }
       ]
     }
   },
   "run": {
     "mode": "install",
-    "caseFilter": null,
+    "caseFilter": "YYDB-DDL-02",
     "negative": null,
-    "allCases": true
+    "allCases": false
   },
   "cases": [
-    {
-      "id": "YYDB-VOS-01",
-      "checks": [
-        {
-          "id": "vos.schema-document",
-          "expected": "version=1 且 document 逐字节等于冻结文本（fingerprint=6fde74c50b9cb77b）",
-          "actual": "version=1 document=\"table Account {\\n    @@account_id: utf8,\\n    amount: i64,\\n    label: utf8,\\n}\\n\\ntable Ledger {\\n    @@ledger_id: i64,\\n    account_id: utf8,\\n    @order_code: utf8,\\n    amount: i64,\\n}\\n\"",
-          "verdict": "通过",
-          "owner": "execution/catalog：schema 文档、版本与 fingerprint 投影"
-        },
-        {
-          "id": "vos.schema-fingerprint",
-          "expected": "fingerprint=6fde74c50b9cb77b revision=1",
-          "actual": "fingerprint=6fde74c50b9cb77b revision=1",
-          "verdict": "通过",
-          "owner": "execution/catalog：schema 文档、版本与 fingerprint 投影",
-          "note": "fingerprint 由冻结文本在用例内独立按 FNV-1a 64 重算，不读取 engine 输出作为预期。"
-        },
-        {
-          "id": "vos.prepared-info",
-          "expected": "schemaFingerprint=6fde74c50b9cb77b schemaRevision=1 parameters=[min,max]",
-          "actual": "schemaFingerprint=6fde74c50b9cb77b schemaRevision=1 parameters=[{\"name\":\"min\",\"index\":0,\"slotTy\":\"any\",\"usageCount\":1},{\"name\":\"max\",\"index\":1,\"slotTy\":\"any\",\"usageCount\":1}]",
-          "verdict": "通过",
-          "owner": "binding：prepared 参数与 i64 编解码"
-        },
-        {
-          "id": "vos.prepared-multi-param",
-          "expected": "rows=2 {account_id:text:ACC-A,amount:int:100,ledger_id:int:1,order_code:text:ORD-A} | {account_id:text:ACC-B,amount:int:50,ledger_id:int:2,order_code:text:ORD-B}",
-          "verdict": "通过",
-          "actual": "rows=2 与独立预期逐行一致",
-          "owner": "binding：prepared 参数与 i64 编解码"
-        },
-        {
-          "id": "vos.prepared-empty-range",
-          "expected": "rows=0 ",
-          "verdict": "通过",
-          "actual": "rows=0 与独立预期逐行一致",
-          "owner": "binding：prepared 参数与 i64 编解码"
-        },
-        {
-          "id": "vos.txn-two-tables",
-          "expected": "提交后 Account ACC-A=900、ACC-B=500，Ledger 3 行（追加 ORD-C=25）",
-          "actual": "accounts=2 ledger=3 与独立预期一致",
-          "verdict": "通过",
-          "owner": "execution/storage：事务原子性、唯一约束与回滚"
-        },
-        {
-          "id": "vos.duplicate-business-key",
-          "expected": "重复 ORD-C 以 yydb.unique.violation 拒绝；ACC-B 与 Ledger 均保持事务前状态",
-          "actual": "rejected code=yydb.unique.violation；回滚=一致",
-          "verdict": "通过",
-          "owner": "execution/storage：事务原子性、唯一约束与回滚"
-        },
-        {
-          "id": "vos.rollback-user-error",
-          "expected": "RangeError 原样抛给调用方；ACC-B 与 Ledger 不变；连接仍可用",
-          "actual": "RangeError:RangeError；accounts=一致 ledger=一致",
-          "verdict": "通过",
-          "owner": "execution/storage：事务原子性、唯一约束与回滚"
-        },
-        {
-          "id": "vos.primary-key-single-row",
-          "expected": "同主键 insert 为键控覆盖：只保留 1 行且值为最新（contract: database.execution/tests/engine/unique_index.rs 同名用例）",
-          "actual": "rows=1 值为最新",
-          "verdict": "通过",
-          "owner": "execution/storage：事务原子性、唯一约束与回滚"
-        },
-        {
-          "id": "vos.exact-i64",
-          "expected": "rows=1 {account_id:text:ACC-A,amount:int:9007199254740993,ledger_id:int:9007199254740993,order_code:text:ORD-BIG}",
-          "verdict": "通过",
-          "actual": "rows=1 与独立预期逐行一致",
-          "owner": "binding：prepared 参数与 i64 编解码"
-        },
-        {
-          "id": "vos.unique-index-point-query",
-          "expected": "rows=1 {account_id:text:ACC-A,amount:int:9007199254740993,ledger_id:int:9007199254740993,order_code:text:ORD-BIG}",
-          "verdict": "通过",
-          "actual": "rows=1 与独立预期逐行一致",
-          "owner": "execution/storage：事务原子性、唯一约束与回滚",
-          "note": "只能核对结果等价；产品未暴露 access path，无法断言是否走索引。"
-        },
-        {
-          "id": "vos.crash-before-commit",
-          "expected": "未提交事务随进程死亡消失：ACC-A=900 且无 ORD-PRE",
-          "actual": "accounts/ledger 与崩溃前预期一致",
-          "verdict": "通过",
-          "owner": "execution/storage：提交后重开与 WAL 恢复"
-        },
-        {
-          "id": "vos.crash-after-committed",
-          "expected": "确认提交后 SIGKILL：ACC-A=800，Ledger 含 ORD-COM=40",
-          "actual": "accounts=2 ledger=5 与独立预期一致",
-          "verdict": "通过",
-          "owner": "execution/storage：提交后重开与 WAL 恢复"
-        },
-        {
-          "id": "vos.reopen-index-oracle",
-          "expected": "rows=1 {account_id:text:ACC-A,amount:int:40,ledger_id:int:4,order_code:text:ORD-COM}",
-          "verdict": "通过",
-          "actual": "rows=1 与独立预期逐行一致",
-          "owner": "execution/storage：提交后重开与 WAL 恢复"
-        },
-        {
-          "id": "vos.reopen-schema-fingerprint",
-          "expected": "重开后 version=1 fingerprint=6fde74c50b9cb77b",
-          "actual": "version=1 fingerprint=6fde74c50b9cb77b documentMatch=true",
-          "verdict": "通过",
-          "owner": "execution/storage：提交后重开与 WAL 恢复"
-        }
-      ],
-      "verdict": "通过",
-      "firstDivergence": null
-    },
     {
       "id": "YYDB-DDL-02",
       "checks": [
@@ -288,107 +174,14 @@
       ],
       "verdict": "通过",
       "firstDivergence": null
-    },
-    {
-      "id": "YYDB-REMOTE-03",
-      "checks": [
-        {
-          "id": "remote.install-serve",
-          "expected": "安装态 yydb serve 能从包 exports 启动（包内 runtime 文件齐全）",
-          "actual": "serve ready 127.0.0.1:52994",
-          "verdict": "通过",
-          "owner": "packaging/CLI：包 files 与运行时资源"
-        },
-        {
-          "id": "remote.tcp-kv",
-          "expected": "TCP 连接成功；二进制 KV 精确往返；缺失键返回 null；serverVersion 非空",
-          "actual": "version=0.1.0 bytes=000102ff missing=null",
-          "verdict": "通过",
-          "owner": "protocol.yy/client：帧、握手与传输失败"
-        },
-        {
-          "id": "remote.schema",
-          "expected": "远端 ensureSchema + getSchema：version=1 且包含 table Note",
-          "actual": "version=1 head=\"table Note {\\n    @@note_id: i64,\\n    tex\"",
-          "verdict": "通过",
-          "owner": "execution/storage：远端 KV/schema 数据面"
-        },
-        {
-          "id": "remote.multi-client",
-          "expected": "两个客户端互相可见写入；关闭 c2 后 c1 仍可读",
-          "actual": "c1SeesC2=true c2SeesC1=true c1AfterC2Close=true",
-          "verdict": "通过",
-          "owner": "client：远端 VOS 能力面"
-        },
-        {
-          "id": "remote.capability-honesty",
-          "expected": "能力声明与真实行为一致：KV/schema/VOS query/prepared/transactions=true（VOS 由 table/prepare/transaction lane 出证）",
-          "actual": "{\"kv\":{\"get\":true,\"put\":true},\"schema\":{\"ensure\":true,\"get\":true,\"migrate\":false},\"query\":true,\"prepared\":true,\"transactions\":true}",
-          "verdict": "通过",
-          "owner": "client：远端 VOS 能力面",
-          "note": "本 lane 只核对声明，VOS 数据面是否真的执行由 remote.vos-* 三条 lane 判定。"
-        },
-        {
-          "id": "remote.vos-table",
-          "expected": "远端正式 Client 能执行 client.table(Note)（VOS 数据面）",
-          "actual": "ok=[object Object]",
-          "verdict": "通过",
-          "owner": "client：远端 VOS 能力面"
-        },
-        {
-          "id": "remote.vos-prepare",
-          "expected": "远端正式 Client 能执行 client.prepare(...)（VOS 数据面）",
-          "actual": "ok=[object Object]",
-          "verdict": "通过",
-          "owner": "client：远端 VOS 能力面"
-        },
-        {
-          "id": "remote.vos-transaction",
-          "expected": "远端正式 Client 能执行 client.transaction(fn)（VOS 数据面）",
-          "actual": "ok=1",
-          "verdict": "通过",
-          "owner": "client：远端 VOS 能力面"
-        },
-        {
-          "id": "remote.disconnect",
-          "expected": "服务端被杀后 put 以 yydb.client.transport_failure 显式失败（无静默成功）",
-          "actual": "code=yydb.client.transport_failure phase=execute message=kvPut: transport failed",
-          "verdict": "通过",
-          "owner": "protocol.yy/client：帧、握手与传输失败",
-          "note": "断开后 lifecycle=ready（客户端未回退为 closed，但操作已失败）。"
-        },
-        {
-          "id": "remote.ws-kv",
-          "expected": "WS 连接成功且 KV 往返为 ws-value",
-          "actual": "value=ws-value",
-          "verdict": "通过",
-          "owner": "protocol.yy/client：帧、握手与传输失败"
-        },
-        {
-          "id": "remote.auth-reject",
-          "expected": "正确 token 连接成功；错误 token 以 database.auth.token_invalid 在 connect 阶段拒绝",
-          "actual": "good=ok wrong=database.auth.token_invalid@connect",
-          "verdict": "通过",
-          "owner": "database.server：认证与角色权限"
-        },
-        {
-          "id": "remote.auth-roles",
-          "expected": "Writer 角色：KV 可用；ensureSchema 以 database.auth.insufficient_permission 拒绝",
-          "actual": "kv=ok schema=database.auth.insufficient_permission",
-          "verdict": "通过",
-          "owner": "database.server：认证与角色权限"
-        }
-      ],
-      "verdict": "通过",
-      "firstDivergence": null
     }
   ],
   "summary": {
-    "cases": 3,
-    "lanes": 39,
-    "passing": 39,
+    "cases": 1,
+    "lanes": 12,
+    "passing": 12,
     "byVerdict": {
-      "通过": 39
+      "通过": 12
     }
   },
   "negative": null,
