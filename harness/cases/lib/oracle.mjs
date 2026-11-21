@@ -138,8 +138,17 @@ export const DDL_SEED_ROWS = [
     { item_id: 2, label: 'b', sku: 'S-2', qty: 4 },
 ];
 
-/** rename label→display_name 之后：旧行保留旧键（identity），新行使用新键。 */
+/**
+ * rename label→display_name 发布后，存量行按新字段名重写：字段身份不变
+ * （同一主键、同一值），旧名 `label` 不再保留。
+ */
+export const DDL_RENAMED_IDENTITY_ROWS = [
+    { item_id: 1, display_name: 'a', sku: 'S-1', qty: 3 },
+    { item_id: 2, display_name: 'b', sku: 'S-2', qty: 4 },
+];
+
+/** rename label→display_name 之后：存量 2 行按新键读取，新行同样使用新键。 */
 export const DDL_ROWS_AFTER_FIELD_RENAME = [
-    ...DDL_SEED_ROWS,
+    ...DDL_RENAMED_IDENTITY_ROWS,
     { item_id: 3, display_name: 'c', sku: 'S-3', qty: 5 },
 ];

@@ -202,16 +202,16 @@ export async function runRemoteCase({ product, paths, workRoot, options = {} }) 
             const consistent = caps.kv.get === true
                 && caps.kv.put === true
                 && caps.schema.ensure === true
-                && caps.query === false
-                && caps.prepared === false
-                && caps.transactions === false;
+                && caps.query === true
+                && caps.prepared === true
+                && caps.transactions === true;
             checks.push({
                 id: 'remote.capability-honesty',
-                expected: '能力声明与真实行为一致：KV/schema=true，VOS query/prepared/transactions=false',
+                expected: '能力声明与真实行为一致：KV/schema/VOS query/prepared/transactions=true（VOS 由 table/prepare/transaction lane 出证）',
                 actual: JSON.stringify({ kv: caps.kv, schema: caps.schema, query: caps.query, prepared: caps.prepared, transactions: caps.transactions }),
                 verdict: consistent ? PASS : VERDICTS.behavior,
                 owner: OWNER.client,
-                note: '本 lane 只核对声明与失败行为一致，不把 KV/schema 当作 VOS 数据面。',
+                note: '本 lane 只核对声明，VOS 数据面是否真的执行由 remote.vos-* 三条 lane 判定。',
             });
         }
 

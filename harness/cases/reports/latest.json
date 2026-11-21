@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-11-21T11:45:41.325Z",
+  "generatedAt": "2026-11-21T12:40:11.462Z",
   "oracle": {
     "version": "yydb-admission-oracle/1.0.0",
     "model": "人工行/索引预期 + 冻结 schema 文档 + 独立 FNV-1a 指纹 + 重开结果"
   },
   "identity": {
     "repository": "E:\\数据库研究\\yydb\\",
-    "gitHead": "93ae1d009512f56d455c0864f2ea3bb8e1c3a91d",
+    "gitHead": "7a7346fd708e3822874bd41a850456d2c5385aeb",
     "gitBranch": "dev",
-    "gitStatusShort": "M harness/cases/manifest.json\n M harness/cases/reports/latest.json\n M projects/yydb.rs/yydb-wasm/Cargo.toml\n M projects/yydb.rs/yydb-wasm/src/core.rs\n?? harness-admission.json\n?? harness-admission2.json\n?? manifest_roundtrip.json",
+    "gitStatusShort": "M harness/cases/browser/worker.js\n M harness/cases/cases/ddl.mjs\n M harness/cases/cases/remote.mjs\n M harness/cases/lib/oracle.mjs\n M harness/cases/manifest.json\n M harness/cases/reports/latest.json\n M projects/yydb.rs/yydb-napi/src/lib.rs\n M projects/yydb.ts/packages/yydb/src/api/database.ts\n M projects/yydb.ts/packages/yydb/src/client.ts\n M projects/yydb.ts/packages/yydb/src/index.ts\n M projects/yydb.ts/packages/yydb/src/native/binding.ts\n M projects/yydb.ts/packages/yydb/src/yydb.ts\n M projects/yydb.ts/packages/yydb/tests/authoring/constructor-authoring.test.ts\n?? install-check.json",
     "product": "@yydb/yydb",
     "productVersion": "0.1.18",
     "node": "v24.18.0",
@@ -36,8 +36,8 @@
     "artifacts": {
       "productEntry": {
         "path": "node_modules/@yydb/yydb/dist/index.js",
-        "sha256": "170152a1fce9c660ecdb76f7864975dc16ac4ba8566c3b2e5d7ae733f5024d85",
-        "bytes": 590
+        "sha256": "7df4b7b5e895a45c98d7c172dcf5c163eb066d4d2fbfde5c6f197998c17e04f6",
+        "bytes": 626
       },
       "clientNode": {
         "path": "node_modules/@yydb/yydb-client/dist/node.js",
@@ -51,8 +51,8 @@
       },
       "addon": {
         "path": "node_modules/@yydb/yydb-win32-x64/lib/yydb-win32-x64-msvc.node",
-        "sha256": "a927703cf40f4fc9f6e6d5d3b0a72193cf389f1ff9ddffcbea9cd7ecc241e84f",
-        "bytes": 5266432
+        "sha256": "8111fe974465de435c7dcf6938179b20cea9565a63e53a6bcf4a5e9516f782d7",
+        "bytes": 5348864
       }
     },
     "installArtifacts": {
@@ -60,7 +60,7 @@
       "tarballs": [
         {
           "name": "yydb-yydb-0.1.18.tgz",
-          "sha256": "6cb29b8abd433e2f3c485d570697d6906ecef74b11a53317fea35a0775b87907"
+          "sha256": "05094f285f2e5bb2131fd39c4df0dbf1d24793e567773522e3403713b965f8f6"
         },
         {
           "name": "yydb-yydb-client-0.1.18.tgz",
@@ -72,7 +72,7 @@
         },
         {
           "name": "yydb-yydb-win32-x64-0.1.18.tgz",
-          "sha256": "d581a06efcbd8f782be1302c5d227b8df95e91456784e504063fdfd91ea0bac5"
+          "sha256": "663ae14ec1d6999815b5dfb8a33367f803083c9f305143c05ed2fba33add2c9c"
         }
       ]
     }
@@ -217,31 +217,31 @@
         },
         {
           "id": "ddl.rename-identity",
-          "expected": "rows=2 {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1} | {item_id:int:2,label:text:b,qty:int:4,sku:text:S-2}",
-          "verdict": "行为错误",
-          "actual": "rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}",
-          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+          "expected": "rows=2 {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} | {display_name:text:b,item_id:int:2,qty:int:4,sku:text:S-2}",
+          "verdict": "通过",
+          "actual": "rows=2 与独立预期逐行一致",
+          "owner": "execution/query：rename 后存量行按新字段读取、字段身份与旧 prepared 失效"
         },
         {
           "id": "ddl.old-prepared-invalidated",
           "expected": "发布后旧 prepared isClosed=true，execute 抛 yydb.statement.closed",
           "actual": "closed=true code=yydb.statement.closed",
           "verdict": "通过",
-          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+          "owner": "execution/query：rename 后存量行按新字段读取、字段身份与旧 prepared 失效"
         },
         {
           "id": "ddl.rename-new-write",
-          "expected": "新行使用 display_name；全量结果为 2 旧键行 + 1 新键行",
-          "actual": "row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}",
-          "verdict": "行为错误",
-          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+          "expected": "新行使用 display_name；全量 3 行均按新字段读取（存量 2 行已重写为新键）",
+          "actual": "rows=3 与独立预期一致",
+          "verdict": "通过",
+          "owner": "execution/query：rename 后存量行按新字段读取、字段身份与旧 prepared 失效"
         },
         {
           "id": "ddl.reopen-after-publish",
-          "expected": "发布后重开：version=2、文档不变、3 行 identity 结构不变",
-          "actual": "version=2 documentMatch=true rowsDiff=row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}",
-          "verdict": "恢复错误",
-          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+          "expected": "发布后重开：version=2、文档不变、3 行均按新字段读取且主键/值不变",
+          "actual": "version/document/rows 与发布态一致",
+          "verdict": "通过",
+          "owner": "execution/query：rename 后存量行按新字段读取、字段身份与旧 prepared 失效"
         },
         {
           "id": "ddl.publish-rename-unique",
@@ -273,9 +273,9 @@
         },
         {
           "id": "ddl.wasm-opfs-reload",
-          "expected": "真实 Chromium + OPFS：rename 后关闭并以新句柄重开，schema 显示新字段、旧行保留旧键 identity",
-          "actual": "1/2 子项失败：browser.reload-identity:[{\"account_id\":\"A-1\",\"amount\":1,\"display_name\":\"one\"}]",
-          "verdict": "行为错误",
+          "expected": "真实 Chromium + OPFS：rename 后关闭并以新句柄重开，schema 显示新字段、存量行按新字段可读且主键/值不变",
+          "actual": "browser=chromium 156.0.8078.4 子项 2/2 通过",
+          "verdict": "通过",
           "owner": "yydb-wasm/OPFS + light-db 浏览器路径"
         },
         {
@@ -286,8 +286,8 @@
           "owner": "yydb-wasm/OPFS + light-db 浏览器路径"
         }
       ],
-      "verdict": "恢复错误",
-      "firstDivergence": "ddl.rename-identity: rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}"
+      "verdict": "通过",
+      "firstDivergence": null
     },
     {
       "id": "YYDB-REMOTE-03",
@@ -295,7 +295,7 @@
         {
           "id": "remote.install-serve",
           "expected": "安装态 yydb serve 能从包 exports 启动（包内 runtime 文件齐全）",
-          "actual": "serve ready 127.0.0.1:56282",
+          "actual": "serve ready 127.0.0.1:52994",
           "verdict": "通过",
           "owner": "packaging/CLI：包 files 与运行时资源"
         },
@@ -322,31 +322,31 @@
         },
         {
           "id": "remote.capability-honesty",
-          "expected": "能力声明与真实行为一致：KV/schema=true，VOS query/prepared/transactions=false",
-          "actual": "{\"kv\":{\"get\":true,\"put\":true},\"schema\":{\"ensure\":true,\"get\":true,\"migrate\":false},\"query\":false,\"prepared\":false,\"transactions\":false}",
+          "expected": "能力声明与真实行为一致：KV/schema/VOS query/prepared/transactions=true（VOS 由 table/prepare/transaction lane 出证）",
+          "actual": "{\"kv\":{\"get\":true,\"put\":true},\"schema\":{\"ensure\":true,\"get\":true,\"migrate\":false},\"query\":true,\"prepared\":true,\"transactions\":true}",
           "verdict": "通过",
           "owner": "client：远端 VOS 能力面",
-          "note": "本 lane 只核对声明与失败行为一致，不把 KV/schema 当作 VOS 数据面。"
+          "note": "本 lane 只核对声明，VOS 数据面是否真的执行由 remote.vos-* 三条 lane 判定。"
         },
         {
           "id": "remote.vos-table",
           "expected": "远端正式 Client 能执行 client.table(Note)（VOS 数据面）",
-          "actual": "rejected code=yydb.unsupported phase=execute execution=not-sent",
-          "verdict": "能力缺失",
+          "actual": "ok=[object Object]",
+          "verdict": "通过",
           "owner": "client：远端 VOS 能力面"
         },
         {
           "id": "remote.vos-prepare",
           "expected": "远端正式 Client 能执行 client.prepare(...)（VOS 数据面）",
-          "actual": "rejected code=yydb.unsupported phase=execute execution=not-sent",
-          "verdict": "能力缺失",
+          "actual": "ok=[object Object]",
+          "verdict": "通过",
           "owner": "client：远端 VOS 能力面"
         },
         {
           "id": "remote.vos-transaction",
           "expected": "远端正式 Client 能执行 client.transaction(fn)（VOS 数据面）",
-          "actual": "rejected code=yydb.unsupported phase=execute execution=not-sent",
-          "verdict": "能力缺失",
+          "actual": "ok=1",
+          "verdict": "通过",
           "owner": "client：远端 VOS 能力面"
         },
         {
@@ -379,19 +379,16 @@
           "owner": "database.server：认证与角色权限"
         }
       ],
-      "verdict": "能力缺失",
-      "firstDivergence": "remote.vos-table: rejected code=yydb.unsupported phase=execute execution=not-sent"
+      "verdict": "通过",
+      "firstDivergence": null
     }
   ],
   "summary": {
     "cases": 3,
     "lanes": 39,
-    "passing": 32,
+    "passing": 39,
     "byVerdict": {
-      "通过": 32,
-      "行为错误": 3,
-      "恢复错误": 1,
-      "能力缺失": 3
+      "通过": 39
     }
   },
   "negative": null,

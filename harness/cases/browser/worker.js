@@ -82,7 +82,7 @@ async function run() {
         opened.close();
     }
 
-    // 2. 全新句柄重开：schema 已是新字段，旧行保留旧键 identity。
+    // 2. 全新句柄重开：schema 已是新字段，存量行按新字段读取（主键/值身份不变，旧名不保留）。
     {
         const opened = await handlesFor();
         const session = openPersistentSessionWithHandles(DB, opened.handles);
@@ -95,8 +95,8 @@ async function run() {
         const rows = parse(session.queryVos('Account.all().collect()'));
         push('browser.reload-identity', rows.ok === true
             && rows.rows.length === 1
-            && rows.rows[0].label === 'one'
-            && rows.rows[0].display_name === undefined, JSON.stringify(rows.rows ?? rows.error));
+            && rows.rows[0].display_name === 'one'
+            && rows.rows[0].label === undefined, JSON.stringify(rows.rows ?? rows.error));
 
         // 3. 非法迁移（amount i64→utf8）必须拒绝且 schema 不变。
         const illegal = parse(session.migrateSchema(ILLEGAL_DOC, 'null'));

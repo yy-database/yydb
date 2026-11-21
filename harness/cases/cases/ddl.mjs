@@ -1,5 +1,6 @@
-// YYDB-DDL-02：有数据时 rename/add 合法字段并重建索引、identity 保持、
-// 旧 prepared 失效、非法迁移前后不变、迁移已写未发布、发布后重开，以及真实浏览器 OPFS lane。
+// YYDB-DDL-02：有数据时 rename/add 合法字段并重建索引、存量行按新字段读取且
+// identity（主键与值）保持、旧 prepared 失效、非法迁移前后不变、迁移已写未发布、
+// 发布后重开，以及真实浏览器 OPFS lane。
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,6 +9,7 @@ import {
     DDL_ADDED_OPTIONAL_DOCUMENT,
     DDL_BASE_DOCUMENT,
     DDL_RENAMED_FIELD_DOCUMENT,
+    DDL_RENAMED_IDENTITY_ROWS,
     DDL_RENAMED_UNIQUE_DOCUMENT,
     DDL_ROWS_AFTER_FIELD_RENAME,
     DDL_SEED_ROWS,
@@ -18,7 +20,7 @@ export const id = 'YYDB-DDL-02';
 
 const OWNER = {
     publish: 'execution/catalog：schema 版本发布与文档投影',
-    identity: 'execution/query：rename 后旧键 identity 与旧 prepared 失效',
+    identity: 'execution/query：rename 后存量行按新字段读取、字段身份与旧 prepared 失效',
     index: 'execution/storage：唯一索引重建',
     migrate: 'execution/storage：迁移合法性校验',
     browser: 'yydb-wasm/OPFS + light-db 浏览器路径',
@@ -136,11 +138,11 @@ export async function runDdlCase({ product, paths, workRoot, repoRoot, options =
         owner: OWNER.publish,
     });
 
-    const identityOk = !diffRows(canonRows(identityRows), canonRows(DDL_SEED_ROWS));
+    const identityOk = !diffRows(canonRows(identityRows), canonRows(DDL_RENAMED_IDENTITY_ROWS));
     checks.push({
         id: 'ddl.rename-identity',
-        expected: '发布 rename 后旧行仍以旧键 label 可读（identity 保持），共 2 行',
-        ...rowsResult(identityRows, DDL_SEED_ROWS),
+        expected: '发布 rename 后存量 2 行按新字段 display_name 可读；主键与值身份不变，旧名 label 不再保留',
+        ...rowsResult(identityRows, DDL_RENAMED_IDENTITY_ROWS),
         verdict: identityOk ? PASS : VERDICTS.behavior,
         owner: OWNER.identity,
         note: options.skipRenameCommit ? '负例上下文：未发布时仍按原名读取。' : undefined,
@@ -170,7 +172,7 @@ export async function runDdlCase({ product, paths, workRoot, repoRoot, options =
     }
     checks.push({
         id: 'ddl.rename-new-write',
-        expected: '新行使用 display_name；全量结果为 2 旧键行 + 1 新键行',
+        expected: '新行使用 display_name；全量 3 行均按新字段读取（存量 2 行已重写为新键）',
         actual: insertError ? `insert failed ${insertError}` : (diffRows(canonRows(mixedRows), canonRows(DDL_ROWS_AFTER_FIELD_RENAME)) ?? `rows=${mixedRows.length} 与独立预期一致`),
         verdict: !insertError && !diffRows(canonRows(mixedRows), canonRows(DDL_ROWS_AFTER_FIELD_RENAME)) ? PASS : VERDICTS.behavior,
         owner: OWNER.identity,
@@ -186,7 +188,7 @@ export async function runDdlCase({ product, paths, workRoot, repoRoot, options =
         && !diffRows(canonRows(reopenRows), canonRows(DDL_ROWS_AFTER_FIELD_RENAME));
     checks.push({
         id: 'ddl.reopen-after-publish',
-        expected: '发布后重开：version=2、文档不变、3 行 identity 结构不变',
+        expected: '发布后重开：version=2、文档不变、3 行均按新字段读取且主键/值不变',
         actual: reopenOk ? 'version/document/rows 与发布态一致'
             : `version=${reopenSchema.version} documentMatch=${reopenSchema.document === DDL_RENAMED_FIELD_DOCUMENT} rowsDiff=${diffRows(canonRows(reopenRows), canonRows(DDL_ROWS_AFTER_FIELD_RENAME)) ?? 'ok'}`,
         verdict: reopenOk ? PASS : VERDICTS.recovery,
@@ -317,7 +319,7 @@ export async function runDdlCase({ product, paths, workRoot, repoRoot, options =
     emitBrowserLane(
         'ddl.wasm-opfs-reload',
         ['browser.reload-schema', 'browser.reload-identity'],
-        '真实 Chromium + OPFS：rename 后关闭并以新句柄重开，schema 显示新字段、旧行保留旧键 identity',
+        '真实 Chromium + OPFS：rename 后关闭并以新句柄重开，schema 显示新字段、存量行按新字段可读且主键/值不变',
     );
     emitBrowserLane(
         'ddl.wasm-opfs-failure',

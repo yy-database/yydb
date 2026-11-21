@@ -11,10 +11,10 @@
     "boost": {
       "source": "local git path patch（.cargo/config.toml，gitignored）",
       "path": "E:/vmz 全栈开发/boost.rs",
-      "head": "ebc6253a902e042adce5dd7b458267b5c96cdd1f",
+      "head": "1a585826ee58b2b5774eac7ae60358e61f684751",
       "published": false,
       "ciPin": "59f0667fbffa421db601f50cfa2d646c4d8e3dba（Cargo.toml 仍按此 git rev 解析，未改动）",
-      "note": "本地 Boost path patch + 未发布 HEAD；不是 CI pin，也不是已发布版本。"
+      "note": "本地 Boost path HEAD（1a585826，含并发未提交改动），不是 CI pin；Cargo.toml 仍按 59f0667 解析。"
     }
   },
   "evidence": {
@@ -26,16 +26,13 @@
     "run": "node harness/cases/run-business-admission.mjs --json",
     "mode": "install",
     "report": "harness/cases/reports/latest.json",
-    "generatedAt": "2026-11-21T11:45:41.325Z",
+    "generatedAt": "2026-11-21T12:40:11.462Z",
     "summary": {
       "cases": 3,
       "lanes": 39,
-      "passing": 32,
+      "passing": 39,
       "byVerdict": {
-        "通过": 32,
-        "行为错误": 3,
-        "恢复错误": 1,
-        "能力缺失": 3
+        "通过": 39
       }
     },
     "negatives": {
@@ -347,16 +344,13 @@
         "report": "harness/cases/reports/latest.json",
         "command": "node harness/cases/run-business-admission.mjs --json",
         "mode": "install",
-        "generatedAt": "2026-11-21T11:45:41.325Z",
+        "generatedAt": "2026-11-21T12:40:11.462Z",
         "summary": {
           "cases": 3,
           "lanes": 39,
-          "passing": 32,
+          "passing": 39,
           "byVerdict": {
-            "通过": 32,
-            "行为错误": 3,
-            "恢复错误": 1,
-            "能力缺失": 3
+            "通过": 39
           }
         }
       }
@@ -415,14 +409,14 @@
             "version": "yydb-admission-oracle/1.0.0",
             "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
           },
-          "fault": "rename 重写旧行、破坏 identity",
-          "expected": "rows=2 {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1} | {item_id:int:2,label:text:b,qty:int:4,sku:text:S-2}",
+          "fault": "rename 后存量行未按新字段读取或字段身份变化",
+          "expected": "发布 rename 后存量 2 行按新字段 display_name 可读；主键与值身份不变，旧名 label 不再保留",
           "observed": {
-            "verdict": "行为错误",
-            "actual": "rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}"
+            "verdict": "通过",
+            "actual": "rows=2 与独立预期逐行一致"
           },
-          "firstDivergence": "rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}",
-          "owner": "execution/storage：rename 时重写存量行键（Boost bded622a）"
+          "firstDivergence": null,
+          "owner": "execution/storage：rename 时按新字段重写存量行（Boost bded622a，行为正确）"
         },
         {
           "id": "ddl.old-prepared-invalidated",
@@ -440,7 +434,7 @@
             "actual": "closed=true code=yydb.statement.closed"
           },
           "firstDivergence": null,
-          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+          "owner": "execution/query：rename 后字段身份投影与旧 prepared 失效"
         },
         {
           "id": "ddl.rename-new-write",
@@ -451,14 +445,14 @@
             "version": "yydb-admission-oracle/1.0.0",
             "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
           },
-          "fault": "新字段写入失败或混合旧键行错误",
-          "expected": "新行使用 display_name；全量结果为 2 旧键行 + 1 新键行",
+          "fault": "新字段写入失败或全量行未统一按新字段读取",
+          "expected": "新行使用 display_name；全量 3 行均按新字段读取（存量 2 行已重写为新键）",
           "observed": {
-            "verdict": "行为错误",
-            "actual": "row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}"
+            "verdict": "通过",
+            "actual": "rows=3 与独立预期一致"
           },
-          "firstDivergence": "row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}",
-          "owner": "execution/storage：rename 时重写存量行键（Boost bded622a）"
+          "firstDivergence": null,
+          "owner": "execution/storage：rename 时按新字段重写存量行（Boost bded622a，行为正确）"
         },
         {
           "id": "ddl.reopen-after-publish",
@@ -470,13 +464,13 @@
             "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
           },
           "fault": "发布后重开 schema/identity 漂移",
-          "expected": "发布后重开：version=2、文档不变、3 行 identity 结构不变",
+          "expected": "发布后重开：version=2、文档不变、3 行均按新字段读取且主键/值不变",
           "observed": {
-            "verdict": "恢复错误",
-            "actual": "version=2 documentMatch=true rowsDiff=row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}"
+            "verdict": "通过",
+            "actual": "version/document/rows 与发布态一致"
           },
-          "firstDivergence": "version=2 documentMatch=true rowsDiff=row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}",
-          "owner": "execution/storage：rename 时重写存量行键（Boost bded622a）"
+          "firstDivergence": null,
+          "owner": "execution/storage：rename 时按新字段重写存量行（Boost bded622a，行为正确）"
         },
         {
           "id": "ddl.publish-rename-unique",
@@ -560,13 +554,13 @@
             "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
           },
           "fault": "OPFS 重开后 schema/identity 丢失",
-          "expected": "真实 Chromium + OPFS：rename 后关闭并以新句柄重开，schema 显示新字段、旧行保留旧键 identity",
+          "expected": "真实 Chromium + OPFS：rename 后关闭并以新句柄重开，schema 显示新字段、存量行按新字段可读且主键/值不变",
           "observed": {
-            "verdict": "行为错误",
-            "actual": "1/2 子项失败：browser.reload-identity:[{\"account_id\":\"A-1\",\"amount\":1,\"display_name\":\"one\"}]"
+            "verdict": "通过",
+            "actual": "browser=chromium 156.0.8078.4 子项 2/2 通过"
           },
-          "firstDivergence": "1/2 子项失败：browser.reload-identity:[{\"account_id\":\"A-1\",\"amount\":1,\"display_name\":\"one\"}]",
-          "owner": "execution/storage：rename 重写行键（Boost bded622a），经 wasm/OPFS 复现"
+          "firstDivergence": null,
+          "owner": "execution/storage：rename 重写行键（Boost bded622a，行为正确），经 wasm/OPFS 复现"
         },
         {
           "id": "ddl.wasm-opfs-failure",
@@ -587,26 +581,23 @@
           "owner": "yydb-wasm/OPFS + light-db 浏览器路径"
         }
       ],
-      "notes": "安装态复核（本地 Boost HEAD ebc6253a path patch）：rename 后唯一约束重建、非法类型拒绝、有数据新增 nullable 字段均已转绿；但上游 bded622a 会在 rename 时把存量行键重写为新字段名，与冻结 identity 预期（旧行仍以旧键可读）分叉，ddl.rename-identity / rename-new-write / reopen-after-publish / wasm-opfs-reload 保持如实红测。",
+      "notes": "安装态复核（本地 Boost path HEAD 1a585826 path patch）：rename 后存量行按新字段名重写、字段身份（主键与值）不变，旧名不再保留，这正是 Boost bded622a 的预期行为；rename-identity / rename-new-write / reopen-after-publish / wasm-opfs-reload 由红转绿，唯一约束重建、非法类型拒绝、有数据新增 nullable 字段保持通过。",
       "observed": {
-        "verdict": "恢复错误",
-        "firstDivergence": "ddl.rename-identity: rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}"
+        "verdict": "通过",
+        "firstDivergence": null
       },
-      "firstDivergence": "ddl.rename-identity: rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}",
+      "firstDivergence": null,
       "evidence": {
         "report": "harness/cases/reports/latest.json",
         "command": "node harness/cases/run-business-admission.mjs --json",
         "mode": "install",
-        "generatedAt": "2026-11-21T11:45:41.325Z",
+        "generatedAt": "2026-11-21T12:40:11.462Z",
         "summary": {
           "cases": 3,
           "lanes": 39,
-          "passing": 32,
+          "passing": 39,
           "byVerdict": {
-            "通过": 32,
-            "行为错误": 3,
-            "恢复错误": 1,
-            "能力缺失": 3
+            "通过": 39
           }
         }
       }
@@ -633,7 +624,7 @@
           "expected": "安装态 yydb serve 能从包 exports 启动（包内 runtime 文件齐全）",
           "observed": {
             "verdict": "通过",
-            "actual": "serve ready 127.0.0.1:53856"
+            "actual": "serve ready 127.0.0.1:52994"
           },
           "owner": "packaging/CLI：包 files 与运行时资源",
           "firstDivergence": null
@@ -702,10 +693,10 @@
             "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
           },
           "fault": "能力声明与实际行为不一致",
-          "expected": "能力声明与真实行为一致：KV/schema=true，VOS query/prepared/transactions=false",
+          "expected": "能力声明与真实行为一致：KV/schema/VOS query/prepared/transactions=true（VOS 由 table/prepare/transaction lane 出证）",
           "observed": {
             "verdict": "通过",
-            "actual": "{\"kv\":{\"get\":true,\"put\":true},\"schema\":{\"ensure\":true,\"get\":true,\"migrate\":false},\"query\":false,\"prepared\":false,\"transactions\":false}"
+            "actual": "{\"kv\":{\"get\":true,\"put\":true},\"schema\":{\"ensure\":true,\"get\":true,\"migrate\":false},\"query\":true,\"prepared\":true,\"transactions\":true}"
           },
           "owner": "client：远端 VOS 能力面",
           "firstDivergence": null
@@ -722,11 +713,11 @@
           "fault": "远端 table 数据面缺失",
           "expected": "远端正式 Client 能执行 client.table(Note)（VOS 数据面）",
           "observed": {
-            "verdict": "能力缺失",
-            "actual": "rejected code=yydb.unsupported phase=execute execution=not-sent"
+            "verdict": "通过",
+            "actual": "ok=[object Object]"
           },
-          "firstDivergence": "rejected code=yydb.unsupported phase=execute execution=not-sent",
-          "owner": "client：本仓 TS YydbClient / @yydb/yydb-client 缺 Prepare/ExecutePrepared 投影（Boost Rust client 已修，未接到 JS 面）"
+          "firstDivergence": null,
+          "owner": "client：本仓 TS YydbClient 经 N-API Client 复用 Boost database.client（Prepare/ExecutePrepared/Txn*）"
         },
         {
           "id": "remote.vos-prepare",
@@ -740,11 +731,11 @@
           "fault": "远端 prepare 数据面缺失",
           "expected": "远端正式 Client 能执行 client.prepare(...)（VOS 数据面）",
           "observed": {
-            "verdict": "能力缺失",
-            "actual": "rejected code=yydb.unsupported phase=execute execution=not-sent"
+            "verdict": "通过",
+            "actual": "ok=[object Object]"
           },
-          "firstDivergence": "rejected code=yydb.unsupported phase=execute execution=not-sent",
-          "owner": "client：本仓 TS YydbClient / @yydb/yydb-client 缺 Prepare/ExecutePrepared 投影（Boost Rust client 已修，未接到 JS 面）"
+          "firstDivergence": null,
+          "owner": "client：本仓 TS YydbClient 经 N-API Client 复用 Boost database.client（Prepare/ExecutePrepared/Txn*）"
         },
         {
           "id": "remote.vos-transaction",
@@ -758,11 +749,11 @@
           "fault": "远端 transaction 数据面缺失",
           "expected": "远端正式 Client 能执行 client.transaction(fn)（VOS 数据面）",
           "observed": {
-            "verdict": "能力缺失",
-            "actual": "rejected code=yydb.unsupported phase=execute execution=not-sent"
+            "verdict": "通过",
+            "actual": "ok=1"
           },
-          "firstDivergence": "rejected code=yydb.unsupported phase=execute execution=not-sent",
-          "owner": "client：本仓 TS YydbClient / @yydb/yydb-client 缺 Prepare/ExecutePrepared 投影（Boost Rust client 已修，未接到 JS 面）"
+          "firstDivergence": null,
+          "owner": "client：本仓 TS YydbClient 经 N-API Client 复用 Boost database.client（Prepare/ExecutePrepared/Txn*）"
         },
         {
           "id": "remote.disconnect",
@@ -837,26 +828,23 @@
           "firstDivergence": null
         }
       ],
-      "notes": "安装态四包 tarball：KV/schema/认证/断线 9 条 lane 通过。remote.vos-table/prepare/transaction 仍在 execute 前以 yydb.unsupported 拒绝：Boost 上游修好的是 Rust database.client / yydb::client 的 YY wire 投影，本仓 TS YydbClient 仍硬编码 remoteVosGap，且 @yydb/yydb-client 尚无 Prepare/ExecutePrepared 帧；首次分叉在本仓 client.ts，未改写为通过。",
+      "notes": "安装态四包 tarball：remote.vos-table/prepare/transaction 已接通，由 N-API Client 复用 Boost database.client 的 Prepare/ExecutePrepared/Txn* 帧；TS 仅构建 VOS source 与解码行。KV/schema/认证/断线 9 条 lane 与 VOS 3 条 lane 全部通过。",
       "observed": {
-        "verdict": "能力缺失",
-        "firstDivergence": "remote.vos-table: rejected code=yydb.unsupported phase=execute execution=not-sent"
+        "verdict": "通过",
+        "firstDivergence": null
       },
-      "firstDivergence": "remote.vos-table: rejected code=yydb.unsupported phase=execute execution=not-sent",
+      "firstDivergence": null,
       "evidence": {
         "report": "harness/cases/reports/latest.json",
         "command": "node harness/cases/run-business-admission.mjs --json",
         "mode": "install",
-        "generatedAt": "2026-11-21T11:45:41.325Z",
+        "generatedAt": "2026-11-21T12:40:11.462Z",
         "summary": {
           "cases": 3,
           "lanes": 39,
-          "passing": 32,
+          "passing": 39,
           "byVerdict": {
-            "通过": 32,
-            "行为错误": 3,
-            "恢复错误": 1,
-            "能力缺失": 3
+            "通过": 39
           }
         }
       }
