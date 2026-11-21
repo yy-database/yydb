@@ -478,7 +478,8 @@ test('YydbClient surfaces a wrong token as an authenticated-phase envelope failu
         const failure = await rejection(() => client.connect());
         assert.equal(failure.phase, 'connect');
         assert.equal(failure.execution, 'replied');
-        assert.match(failure.code, /^yydb\./);
+        // 鉴权由共享 wire 协议裁决，错误码保持服务端的 `database.auth.*` 命名空间。
+        assert.equal(failure.code, 'database.auth.token_invalid');
         assert.equal(client.lifecycle, 'failed');
     } finally {
         await stopServe(child);
