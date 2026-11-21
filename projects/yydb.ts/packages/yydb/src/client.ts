@@ -27,6 +27,9 @@ import { TableQuery, type PreparedQuery, type QueryExecutor } from './yydb.js';
 /** Lifecycle state of a {@link YydbClient}. Terminal states never revive. */
 export type YydbClientState = 'new' | 'connecting' | 'ready' | 'closing' | 'closed' | 'failed';
 
+/** Catalog revision used for the first `ensureSchema` publish; migrations publish higher revisions. */
+const INITIAL_SCHEMA_VERSION = 1;
+
 /** Structured TCP address. */
 export interface TcpEndpoint {
     host: string;
@@ -308,17 +311,34 @@ export class YydbClient implements QueryExecutor {
         return guardWire(() => wire.getSchema());
     }
 
-    /** Validate and publish a VOS schema document on the remote engine — never an implicit migration. */
-    async ensureSchema(tables: readonly EmittableItem[]): Promise<void> {
+    /**
+     * Validate and publish a VOS schema document on the remote engine — never an implicit migration.
+     *
+     * Accepts either descriptor items (`v.table(...)`) or raw VOS source. Raw
+     * source is required for declarations the descriptor builder does not
+     * model, such as `structure` and `unite`.
+     */
+    async ensureSchema(tables: readonly EmittableItem[] | string): Promise<void> {
         const wire = this.requireReady('ensureSchema');
-        if (!Array.isArray(tables) || tables.length === 0) {
-            throw new DatabaseError('yydb.configuration.invalid', 'ensureSchema requires at least one descriptor', {
-                phase: 'configuration',
-                execution: 'not-sent',
-            });
+        let document: string;
+        if (typeof tables === 'string') {
+            if (tables.trim().length === 0) {
+                throw new DatabaseError('yydb.configuration.invalid', 'ensureSchema requires non-empty VOS source', {
+                    phase: 'configuration',
+                    execution: 'not-sent',
+                });
+            }
+            document = tables;
+        } else {
+            if (!Array.isArray(tables) || tables.length === 0) {
+                throw new DatabaseError('yydb.configuration.invalid', 'ensureSchema requires at least one descriptor', {
+                    phase: 'configuration',
+                    execution: 'not-sent',
+                });
+            }
+            document = emitSource([...tables]);
         }
-        const document = emitSource([...tables]);
-        await guardWire(() => wire.ensureSchema(0, document));
+        await guardWire(() => wire.ensureSchema(INITIAL_SCHEMA_VERSION, document));
     }
 
     /** Read one remote record, or `null` when the key is absent. */

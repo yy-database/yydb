@@ -93,6 +93,15 @@ export class DatabaseError extends Error {
                 cause,
             });
         }
+        // 共享 wire 协议以 `database.` 命名错误码；YYDB 单产品入口统一投影回
+        // `yydb.` 命名空间，宿主无需区分“本地引擎码”和“远端服务端码”。
+        if (mapped.code.startsWith('database.')) {
+            return new DatabaseError(`yydb.${mapped.code.slice('database.'.length)}`, mapped.message, {
+                ...init,
+                retry: init.retry ?? deriveRetry(init.execution, mapped.retryable),
+                cause: mapped,
+            });
+        }
         return new DatabaseError(mapped.code, mapped.message, {
             ...init,
             retry: init.retry ?? deriveRetry(init.execution, mapped.retryable),

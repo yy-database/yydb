@@ -317,11 +317,23 @@ async function freePort(): Promise<number> {
 }
 
 async function startServe(port: number, dbPath: string): Promise<ChildProcess> {
-    const child = spawn(process.execPath, [CLI_PATH, 'serve', dbPath, '--bind', `127.0.0.1:${port}`], { stdio: 'ignore' });
+    const child = spawn(process.execPath, [CLI_PATH, 'serve', dbPath, '--bind', `127.0.0.1:${port}`], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, YYDB_AUTH_TOKENS: `${DEFAULT_TOKEN}=svc:SchemaAdmin` },
+    });
+    let stderr = '';
+    child.stderr?.setEncoding('utf8');
+    child.stderr?.on('data', (chunk: string) => {
+        stderr = `${stderr}${chunk}`.slice(-4_000);
+    });
+    if (process.env.YYDB_SERVE_LOG === '1') {
+        child.stdout?.pipe(process.stdout, { end: false });
+        child.stderr?.pipe(process.stderr, { end: false });
+    }
     const deadline = Date.now() + 30_000;
     for (;;) {
         if (child.exitCode !== null) {
-            throw new Error(`serve exited early with code ${child.exitCode}`);
+            throw new Error(`serve exited early with code ${child.exitCode}: ${stderr.trim()}`);
         }
         try {
             const probe = new YydbClient({ endpoint: { host: '127.0.0.1', port }, auth: { token: DEFAULT_TOKEN } });
@@ -331,7 +343,7 @@ async function startServe(port: number, dbPath: string): Promise<ChildProcess> {
         } catch {
             if (Date.now() > deadline) {
                 child.kill();
-                throw new Error('serve did not become ready within 30s');
+                throw new Error(`serve did not become ready within 30s${stderr.trim() ? `: ${stderr.trim()}` : ''}`);
             }
             await new Promise((wait) => setTimeout(wait, 100));
         }
@@ -385,6 +397,56 @@ test('YydbClient drives a live serve over TCP: auth, KV, schema, and the VOS dat
         assert.equal(client.lifecycle, 'closed');
         const afterClose = await rejection(() => client.get('ctor/key'));
         assert.equal(afterClose.code, 'yydb.state.closed');
+    } finally {
+        await stopServe(child);
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+const NAMED_SCHEMA = [
+    'structure Address {',
+    '    zip: utf8,',
+    '    country: utf8?,',
+    '}',
+    '',
+    'unite Contact {',
+    '    Email { address: utf8, label: utf8? },',
+    '    Sms { number: utf8 },',
+    '    None,',
+    '}',
+    '',
+    'table Person {',
+    '    @@id: i64,',
+    '    address: Address,',
+    '    contact: Contact?,',
+    '}',
+].join('\n');
+
+test('YydbClient round-trips declared structure and unite values through a live serve', { skip: serveAvailable ? false : `missing ${CLI_PATH}` }, async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'yydb-client-named-'));
+    const port = await freePort();
+    const child = await startServe(port, join(directory, 'named.yydb'));
+    try {
+        const client = new YydbClient({ endpoint: { host: '127.0.0.1', port }, auth: { token: DEFAULT_TOKEN } });
+        await client.connect();
+        await client.ensureSchema(NAMED_SCHEMA);
+        const published = await client.getSchema();
+        assert.match(published!.document, /structure Address \{/);
+
+        await client.execute('Person::insert({ id: $id, address: $address, contact: $contact })', {
+            id: 1,
+            address: { zip: '100000', country: 'CN' },
+            contact: { Email: { address: 'ada@example.com' } },
+        });
+        const rows = (await client.query('Person.all().collect()', {})) as Record<string, unknown>[];
+        assert.deepEqual(rows, [
+            {
+                id: 1,
+                address: { zip: '100000', country: 'CN' },
+                contact: [0, { address: 'ada@example.com', label: null }],
+            },
+        ]);
+        await client.close();
     } finally {
         await stopServe(child);
         rmSync(directory, { recursive: true, force: true });
