@@ -422,7 +422,7 @@
             "actual": "rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}"
           },
           "firstDivergence": "rows=2 首个差异: row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1}",
-          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+          "owner": "execution/storage：rename 时重写存量行键（Boost bded622a）"
         },
         {
           "id": "ddl.old-prepared-invalidated",
@@ -458,7 +458,7 @@
             "actual": "row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}"
           },
           "firstDivergence": "row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}",
-          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+          "owner": "execution/storage：rename 时重写存量行键（Boost bded622a）"
         },
         {
           "id": "ddl.reopen-after-publish",
@@ -476,7 +476,7 @@
             "actual": "version=2 documentMatch=true rowsDiff=row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}"
           },
           "firstDivergence": "version=2 documentMatch=true rowsDiff=row 0: {display_name:text:a,item_id:int:1,qty:int:3,sku:text:S-1} vs {display_name:text:c,item_id:int:3,qty:int:5,sku:text:S-3}",
-          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+          "owner": "execution/storage：rename 时重写存量行键（Boost bded622a）"
         },
         {
           "id": "ddl.publish-rename-unique",
@@ -566,7 +566,7 @@
             "actual": "1/2 子项失败：browser.reload-identity:[{\"account_id\":\"A-1\",\"amount\":1,\"display_name\":\"one\"}]"
           },
           "firstDivergence": "1/2 子项失败：browser.reload-identity:[{\"account_id\":\"A-1\",\"amount\":1,\"display_name\":\"one\"}]",
-          "owner": "yydb-wasm/OPFS + light-db 浏览器路径"
+          "owner": "execution/storage：rename 重写行键（Boost bded622a），经 wasm/OPFS 复现"
         },
         {
           "id": "ddl.wasm-opfs-failure",
@@ -726,7 +726,7 @@
             "actual": "rejected code=yydb.unsupported phase=execute execution=not-sent"
           },
           "firstDivergence": "rejected code=yydb.unsupported phase=execute execution=not-sent",
-          "owner": "client：远端 VOS 能力面"
+          "owner": "client：本仓 TS YydbClient / @yydb/yydb-client 缺 Prepare/ExecutePrepared 投影（Boost Rust client 已修，未接到 JS 面）"
         },
         {
           "id": "remote.vos-prepare",
@@ -744,7 +744,7 @@
             "actual": "rejected code=yydb.unsupported phase=execute execution=not-sent"
           },
           "firstDivergence": "rejected code=yydb.unsupported phase=execute execution=not-sent",
-          "owner": "client：远端 VOS 能力面"
+          "owner": "client：本仓 TS YydbClient / @yydb/yydb-client 缺 Prepare/ExecutePrepared 投影（Boost Rust client 已修，未接到 JS 面）"
         },
         {
           "id": "remote.vos-transaction",
@@ -762,7 +762,7 @@
             "actual": "rejected code=yydb.unsupported phase=execute execution=not-sent"
           },
           "firstDivergence": "rejected code=yydb.unsupported phase=execute execution=not-sent",
-          "owner": "client：远端 VOS 能力面"
+          "owner": "client：本仓 TS YydbClient / @yydb/yydb-client 缺 Prepare/ExecutePrepared 投影（Boost Rust client 已修，未接到 JS 面）"
         },
         {
           "id": "remote.disconnect",
