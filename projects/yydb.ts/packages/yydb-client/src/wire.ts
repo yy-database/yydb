@@ -45,6 +45,37 @@ export async function initWire(options: InitWasmOptions = {}): Promise<void> {
     MAX_BODY_LEN = core.maxBodyLen();
 }
 
+let wireReady: Promise<void> | null = null;
+
+/**
+ * Initialize the wire codecs once, from the packaged wasm when the host cannot
+ * fetch it automatically.
+ *
+ * Browsers resolve the wasm URL themselves. Node hosts cannot: the fallback
+ * reads the packaged `@yydb/yydb-unknown-wasm32/wasm` bytes so callers of the
+ * formal client never have to know about wasm bootstrap.
+ */
+export function ensureWire(options: InitWasmOptions = {}): Promise<void> {
+    if (HEADER_LEN > 0) return Promise.resolve();
+    wireReady ??= (async () => {
+        try {
+            await initWire(options);
+        } catch (error) {
+            if (options.module !== undefined || typeof process === 'undefined' || process.versions.node === undefined) {
+                throw error;
+            }
+            const { readFile } = await import('node:fs/promises');
+            const { createRequire } = await import('node:module');
+            const path = createRequire(import.meta.url).resolve('@yydb/yydb-unknown-wasm32/wasm');
+            await initWire({ module: new Uint8Array(await readFile(path)) });
+        }
+    })().catch((error: unknown) => {
+        wireReady = null;
+        throw error;
+    });
+    return wireReady;
+}
+
 /** Message type codes as defined by the upstream `MessageType` table. */
 export const MsgType = {
     Hello: 1,

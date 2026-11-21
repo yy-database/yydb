@@ -1,4 +1,5 @@
 import { Client, type ConnectOptions } from './client.js';
+import { ensureWire } from './wire.js';
 import { openTcpTransport } from './tcp.js';
 import { openWebSocketTransport } from './ws.js';
 import { normalizeWsUrl } from './transport.js';
@@ -8,6 +9,7 @@ export { Client } from './client.js';
 export type { ConnectOptions } from './client.js';
 export {
     initWire,
+    ensureWire,
     MsgType,
     responseType,
     encodeFrame,
@@ -50,6 +52,7 @@ export async function connect(options: ConnectOptions | string): Promise<Client>
             operation: 'connect',
         });
     }
+    await ensureWire();
     let transport;
     try {
         transport = wantsWebSocket(endpoint) ? await openWebSocketTransport(endpoint) : await openTcpTransport(endpoint);
