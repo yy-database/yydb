@@ -341,6 +341,35 @@ export class YydbClient implements QueryExecutor {
         await guardWire(() => wire.ensureSchema(INITIAL_SCHEMA_VERSION, document));
     }
 
+    /**
+     * Publish a remote schema migration under an explicit DDL policy.
+     *
+     * The policy belongs to this change statement, not to a column
+     * declaration. `deferred` keeps old rows readable until
+     * {@link compactSchemas}; `metadataOnly` rejects layout changes.
+     */
+    async migrateSchema(
+        tables: readonly EmittableItem[] | string,
+        options: {
+            renames?: readonly Record<string, string>[];
+            mode?: 'rewrite' | 'metadataOnly' | 'deferred' | 'rebuildOnly';
+        } = {},
+    ): Promise<void> {
+        const wire = this.requireReady('migrateSchema');
+        const current = await guardWire(() => wire.getSchema());
+        const version = (current?.version ?? 0) + 1;
+        const document = typeof tables === 'string' ? tables : emitSource([...tables]);
+        await guardWire(() =>
+            wire.migrateSchema(version, document, options.renames ?? [], options.mode ?? 'rewrite'),
+        );
+    }
+
+    /** Upgrade up to `budget` rows left behind by a deferred migration. */
+    async compactSchemas(budget = 1024): Promise<number> {
+        const wire = this.requireReady('compactSchemas');
+        return guardWire(() => wire.compactSchemas(budget));
+    }
+
     /** Read one remote record, or `null` when the key is absent. */
     async get(key: string): Promise<Uint8Array | null> {
         const wire = this.requireReady('get');

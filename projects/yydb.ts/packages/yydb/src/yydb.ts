@@ -40,6 +40,7 @@ export interface DdlSessionOptions {
 
 /** One rename queued by a {@link DdlSession}; mirrors the native rename-map entry. */
 type RenameEntry = { fromType: string; toType: string } | { type: string; fromField: string; toField: string };
+type MigrateMode = 'rewrite' | 'metadataOnly' | 'deferred' | 'rebuildOnly';
 
 /** Structured, stable capability report for {@link Yydb.capabilities}. */
 export interface YydbCapabilities {
@@ -242,6 +243,7 @@ export class TableQuery<T extends TableDescriptor> {
  */
 export class DdlSession {
     private readonly renames: RenameEntry[] = [];
+    private mode: MigrateMode = 'rewrite';
     private closed = false;
     private readonly deadline: number;
 
@@ -265,11 +267,31 @@ export class DdlSession {
     }
 
     /**
+     * Choose how existing rows are treated by {@link commit}.
+     *
+     * The policy belongs to this DDL statement, never to a column declaration:
+     * the same target schema can be applied with `rewrite` on a small table and
+     * `deferred` on a large one. `metadataOnly` refuses changes that alter the
+     * stored layout revision; `rebuildOnly` publishes and refuses old rows.
+     */
+    useMode(mode: MigrateMode): this {
+        this.assertUsable('useMode');
+        if (mode !== 'rewrite' && mode !== 'metadataOnly' && mode !== 'deferred' && mode !== 'rebuildOnly') {
+            throw new DatabaseError('yydb.configuration.invalid', `unknown migration mode \`${mode}\``, {
+                phase: 'configuration',
+                execution: 'not-sent',
+            });
+        }
+        this.mode = mode;
+        return this;
+    }
+
+    /**
      * Queue a field rename: `type.fromField` becomes `toField`. The native
      * rename map preserves record identity: already-stored records keep their
-     * values and primary key, and are rewritten under the new field name when
-     * the target schema is published at {@link commit}. The old field name is
-     * not retained as a readable alias.
+     * values and primary key, and are resolved through the durable field id
+     * when the target schema is published at {@link commit}. The old field name
+     * is not retained as a readable alias.
      */
     renameField(type: string, fromField: string, toField: string): this {
         this.assertUsable('renameField');
@@ -312,7 +334,7 @@ export class DdlSession {
             });
         }
         try {
-            const renames = this.renames.length ? { renames: [...this.renames] } : {};
+            const renames = this.renames.length ? { renames: [...this.renames], mode: this.mode } : { mode: this.mode };
             await this.db.migrateSchema(items[0], ...items.slice(1), renames);
         } catch (cause) {
             // A publish failure may have advanced the revision before the host
@@ -473,6 +495,17 @@ export class Yydb {
     async getSchema(): Promise<{ version: number; document: string } | null> {
         const db = this.requireOpen('getSchema');
         return guard(() => db.getSchema(), { phase: 'execute', execution: 'replied' });
+    }
+
+    /**
+     * Upgrade up to `budget` rows left behind by a deferred migration.
+     *
+     * Reads never rewrite a record; call this from the host to finish the
+     * compaction eagerly, or on a timer for background convergence.
+     */
+    async compactSchemas(budget = 1024): Promise<number> {
+        const db = this.requireOpen('compactSchemas');
+        return guard(() => db.compactSchemas(budget), { phase: 'execute', execution: 'replied' });
     }
 
     /** Query builder over one VOS table descriptor; types derive from `Infer<T>`. */

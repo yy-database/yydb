@@ -235,6 +235,45 @@ test('an expired DDL session refuses further operations', async () => {
     });
 });
 
+test('a metadata-only DDL statement renames without rewriting the row layout', async () => {
+    await withYydb(async (db) => {
+        await seedUsers(db);
+        const ddl = await db.beginDdlSession({ ttlMs: 30_000 });
+        ddl.useMode('metadataOnly').renameField('User', 'user_name', 'display_name');
+        await ddl.commit(UserRenamed);
+        const rows = await db.table(UserRenamed).collect();
+        assert.equal(rows.length, 3);
+        assert.equal(rows.every((row) => 'display_name' in row && !('user_name' in row)), true);
+    });
+});
+
+test('a metadata-only statement that changes the stored layout is rejected', async () => {
+    await withYydb(async (db) => {
+        await db.ensureSchema([User]);
+        const ddl = await db.beginDdlSession({ ttlMs: 30_000 });
+        ddl.useMode('metadataOnly');
+        const widened = v.table('User', { user_id: v.i64().primary(), user_name: v.utf8(), memo: v.utf8().optional() });
+        const error = await rejection(() => ddl.commit(widened));
+        assert.equal(error.code, 'yydb.schema.invalid');
+        await ddl.close();
+    });
+});
+
+test('a deferred DDL statement keeps old rows readable until compaction', async () => {
+    await withYydb(async (db) => {
+        await seedUsers(db);
+        const ddl = await db.beginDdlSession({ ttlMs: 30_000 });
+        ddl.useMode('deferred');
+        const widened = v.table('User', { user_id: v.i64().primary(), user_name: v.utf8(), memo: v.utf8().optional() });
+        await ddl.commit(widened);
+        const before = await db.table(widened).collect();
+        assert.equal(before.length, 3, 'rows written under the previous revision stay readable');
+        assert.equal(await db.compactSchemas(16), 3);
+        const after = await db.table(widened).collect();
+        assert.equal(after.length, 3);
+    });
+});
+
 test('listen reports the missing non-blocking serve primitive instead of faking a listener', async () => {
     await withYydb(async (db) => {
         const gap = await rejection(() => db.listen());
@@ -397,6 +436,37 @@ test('YydbClient drives a live serve over TCP: auth, KV, schema, and the VOS dat
         assert.equal(client.lifecycle, 'closed');
         const afterClose = await rejection(() => client.get('ctor/key'));
         assert.equal(afterClose.code, 'yydb.state.closed');
+    } finally {
+        await stopServe(child);
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('YydbClient publishes a deferred remote DDL change and converges it explicitly', { skip: serveAvailable ? false : `missing ${CLI_PATH}` }, async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'yydb-client-ddl-'));
+    const port = await freePort();
+    const child = await startServe(port, join(directory, 'ddl.yydb'));
+    try {
+        const client = new YydbClient({ endpoint: { host: '127.0.0.1', port }, auth: { token: DEFAULT_TOKEN } });
+        await client.connect();
+        const Note = v.table('Note', { note_id: v.i64().primary(), text: v.utf8() });
+        await client.ensureSchema([Note]);
+        await client.transaction(async (tx) => {
+            await tx.execute('Note::insert({ note_id: 1, text: "deferred" })');
+        });
+
+        const widened = v.table('Note', {
+            note_id: v.i64().primary(),
+            text: v.utf8(),
+            memo: v.utf8().optional(),
+        });
+        await client.migrateSchema([widened], { mode: 'deferred' });
+        const before = (await client.table(widened).collect()) as { note_id: number }[];
+        assert.equal(before.length, 1, 'old rows stay readable under the previous layout revision');
+        assert.equal(await client.compactSchemas(16), 1);
+        const after = await client.table(widened).collect();
+        assert.equal(after.length, 1);
+        await client.close();
     } finally {
         await stopServe(child);
         rmSync(directory, { recursive: true, force: true });

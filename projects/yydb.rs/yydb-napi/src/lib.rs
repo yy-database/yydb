@@ -523,7 +523,14 @@ impl Database {
     /// no fields. Entries with `fromType`/`toType` update the type name; entries
     /// with `type`/`fromField`/`toField` update a specific field.
     #[napi]
-    pub fn migrate_schema(&self, document: String, renames_json: Option<String>) -> Result<()> {
+    pub fn migrate_schema(&self, document: String, renames_json: Option<String>, mode: Option<String>) -> Result<()> {
+        let mode = match mode.as_deref().unwrap_or("rewrite") {
+            "rewrite" => yydb::execution::engine::MigrationMode::Rewrite,
+            "metadataOnly" | "metadata-only" => yydb::execution::engine::MigrationMode::MetadataOnly,
+            "deferred" => yydb::execution::engine::MigrationMode::Deferred,
+            "rebuildOnly" | "rebuild-only" => yydb::execution::engine::MigrationMode::RebuildOnly,
+            other => return Err(napi::Error::from_reason(format!("unknown migration mode `{other}`"))),
+        };
         let mut renames = yydb::execution::engine::catalog::RenameMap::default();
         if let Some(json) = renames_json {
             let arr: Vec<serde_json::Value> =
@@ -555,7 +562,17 @@ impl Database {
                 }
             }
         }
-        self.handle()?.migrate_schema(&document, &renames).map_err(reason)
+        self.handle()?.migrate_schema_with_mode(&document, &renames, mode).map_err(reason)
+    }
+
+    /// Upgrade up to `budget` rows left behind by a deferred migration.
+    ///
+    /// Reads never mutate a record; call this to finish the compaction either
+    /// eagerly or from a host-scheduled background task.
+    #[napi]
+    pub fn compact_schemas(&self, budget: u32) -> Result<u32> {
+        let count = self.handle()?.compact_schemas(budget as usize).map_err(reason)?;
+        Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
     /// Checkpoint then copy a self-contained `.yydb` main file to `dest`.
@@ -763,6 +780,33 @@ impl Client {
     #[napi]
     pub fn ensure_schema(&self, document: String) -> Result<()> {
         self.client.ensure_schema(&document).map_err(reason)
+    }
+
+    /// Publish a remote schema migration under an explicit DDL policy.
+    #[napi]
+    pub fn migrate_schema(
+        &self,
+        version: u32,
+        document: String,
+        renames_json: Option<String>,
+        mode: Option<String>,
+    ) -> Result<()> {
+        use yydb::client::yy::SchemaMigrationMode;
+        let mode = match mode.as_deref().unwrap_or("rewrite") {
+            "rewrite" => SchemaMigrationMode::Rewrite,
+            "metadataOnly" | "metadata-only" => SchemaMigrationMode::MetadataOnly,
+            "deferred" => SchemaMigrationMode::Deferred,
+            "rebuildOnly" | "rebuild-only" => SchemaMigrationMode::RebuildOnly,
+            other => return Err(napi::Error::from_reason(format!("unknown migration mode `{other}`"))),
+        };
+        let renames = renames_json.unwrap_or_default();
+        self.client.migrate_schema(version, &document, &renames, mode).map_err(reason)
+    }
+
+    /// Upgrade up to `budget` rows left behind by a deferred remote migration.
+    #[napi]
+    pub fn compact_schemas(&self, budget: u32) -> Result<u32> {
+        self.client.compact_schemas(budget).map_err(reason)
     }
 
     /// Read one remote record, or `null` when the key is absent.

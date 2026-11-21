@@ -80,12 +80,11 @@ export class DatabaseError extends Error {
         }
         const mapped = cause instanceof YydbError
             ? cause
-            // Object-shaped diagnostics first (engine `YydbError`s and the
-            // structurally identical errors from `@yydb/yydb-client` cross a
-            // class boundary and must not degrade to `yydb.unknown`), then the
-            // JSON-in-message form N-API and the WASM surface embed in `Error`.
-            : YydbError.fromDiagnosticJson(cause)
-                ?? YydbError.fromDiagnosticJson(cause instanceof Error ? cause.message : null);
+            // N-API wraps a structured diagnostic in `Error.message` while
+            // setting `code` to `GenericFailure`; read the JSON envelope before
+            // the object shape so the engine code survives.
+            : (cause instanceof Error ? YydbError.fromDiagnosticJson(cause.message) : null)
+                ?? YydbError.fromDiagnosticJson(cause);
         if (!mapped) {
             return new DatabaseError('yydb.unknown', cause instanceof Error ? cause.message : String(cause), {
                 ...init,

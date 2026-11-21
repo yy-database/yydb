@@ -67,6 +67,15 @@ export interface MigrateOptions {
         | { fromType: string; toType: string }
         | { type: string; fromField: string; toField: string }
     >;
+    /**
+     * How existing rows are treated. The policy belongs to the change statement,
+     * not to a column declaration:
+     * - `rewrite` (default): re-encode every affected row before publishing.
+     * - `metadataOnly`: only name/order changes; layout changes are rejected.
+     * - `deferred`: publish now, keep old rows readable, compact later.
+     * - `rebuildOnly`: publish and refuse old rows; the host rebuilds from source.
+     */
+    mode?: 'rewrite' | 'metadataOnly' | 'deferred' | 'rebuildOnly';
 }
 
 /** One consistency finding from {@link Database.doctor}. */
@@ -754,7 +763,9 @@ export class Database {
             !('table' in (last as Record<string, unknown>)) &&
             !('class' in (last as Record<string, unknown>)) &&
             !('emit' in (last as Record<string, unknown>)) &&
-            ('renames' in (last as Record<string, unknown>) || Object.keys(last as object).length === 0)
+            ('renames' in (last as Record<string, unknown>) ||
+                'mode' in (last as Record<string, unknown>) ||
+                Object.keys(last as object).length === 0)
         ) {
             options = (all.pop() as MigrateOptions) ?? {};
         }
@@ -766,7 +777,18 @@ export class Database {
         const renamesJson = options.renames?.length
             ? JSON.stringify(options.renames)
             : null;
-        this.native.migrateSchema(document, renamesJson);
+        this.native.migrateSchema(document, renamesJson, options.mode ?? null);
+    }
+
+    /**
+     * Upgrade up to `budget` rows left behind by a deferred schema migration.
+     *
+     * Reads never rewrite a record, so a deferred change keeps old rows readable
+     * until a write touches them or the host asks for compaction. Returns the
+     * number of rows re-encoded by this call.
+     */
+    async compactSchemas(budget = 1024): Promise<number> {
+        return this.native.compactSchemas(budget);
     }
 
     /** Build a typed session-local micro definition (without registering). */

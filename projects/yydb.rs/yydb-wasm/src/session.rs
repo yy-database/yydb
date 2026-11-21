@@ -14,8 +14,8 @@ use wasm_bindgen::prelude::*;
 
 use crate::{
     core::{
-        compare_exchange_json, connection_info, kv_get_json, query_rows_json, scalar_call_json, scan_prefix_json,
-        schema_get_json, unit_result_json,
+        compare_exchange_json, connection_info, count_result_json, kv_get_json, query_rows_json, scalar_call_json,
+        scan_prefix_json, schema_get_json, unit_result_json,
     },
     host_js::JsHostAdapter,
     opfs::{PersistentVolume, open_volume_from_handles},
@@ -128,6 +128,17 @@ fn parse_write_batch(body: &[u8]) -> database::types::Result<Vec<(String, Option
 
 /// Parse a rename-map JSON body (same shape as the N-API layer accepts).
 /// Returns `Ok` with an empty RenameMap when `json` is `None`, empty, or `"null"`.
+/// Parse the migration mode selected by the DDL statement.
+fn parse_migration_mode(mode: Option<&str>) -> database::types::Result<database::execution::engine::MigrationMode> {
+    match mode.unwrap_or("rewrite") {
+        "rewrite" => Ok(database::execution::engine::MigrationMode::Rewrite),
+        "metadataOnly" | "metadata-only" => Ok(database::execution::engine::MigrationMode::MetadataOnly),
+        "deferred" => Ok(database::execution::engine::MigrationMode::Deferred),
+        "rebuildOnly" | "rebuild-only" => Ok(database::execution::engine::MigrationMode::RebuildOnly),
+        other => Err(database::types::Error::Schema { message: format!("unknown migration mode `{other}`") }),
+    }
+}
+
 fn parse_rename_map(json: Option<&str>) -> database::types::Result<database::execution::engine::catalog::RenameMap> {
     let Some(json) = json
     else {
@@ -475,12 +486,24 @@ impl MemorySession {
     /// N-API layer accepts), or an empty string / `"null"` when there are no
     /// renames. Returns JSON `{ ok, error }`.
     #[wasm_bindgen(js_name = migrateSchema)]
-    pub fn migrate_schema(&self, document: &str, renames_json: Option<String>) -> String {
+    pub fn migrate_schema(&self, document: &str, renames_json: Option<String>, mode: Option<String>) -> String {
         if self.closed {
             return unit_result_json(Err(closed_session_error()));
         }
         let renames = parse_rename_map(renames_json.as_deref());
-        unit_result_json(renames.and_then(|r| self.conn.migrate_schema(document, &r)))
+        unit_result_json(renames.and_then(|r| {
+            let mode = parse_migration_mode(mode.as_deref())?;
+            self.conn.migrate_schema_with_mode(document, &r, mode)
+        }))
+    }
+
+    /// Upgrade up to `budget` rows left behind by a deferred migration.
+    #[wasm_bindgen(js_name = compactSchemas)]
+    pub fn compact_schemas(&self, budget: u32) -> String {
+        if self.closed {
+            return unit_result_json(Err(closed_session_error()));
+        }
+        count_result_json(self.conn.compact_schemas(budget as usize).map(|count| count as u32))
     }
 
     /// Begin an explicit transaction.
@@ -976,12 +999,22 @@ impl PersistentSession {
 
     /// Publish a new schema version with an optional rename map.
     #[wasm_bindgen(js_name = migrateSchema)]
-    pub fn migrate_schema(&mut self, document: &str, renames_json: Option<String>) -> String {
+    pub fn migrate_schema(&mut self, document: &str, renames_json: Option<String>, mode: Option<String>) -> String {
         let renames = match parse_rename_map(renames_json.as_deref()) {
             Ok(renames) => renames,
             Err(error) => return unit_result_json(Err(error)),
         };
-        unit_result_json(self.session.write(|conn| conn.migrate_schema(document, &renames)))
+        let mode = match parse_migration_mode(mode.as_deref()) {
+            Ok(mode) => mode,
+            Err(error) => return unit_result_json(Err(error)),
+        };
+        unit_result_json(self.session.write(|conn| conn.migrate_schema_with_mode(document, &renames, mode)))
+    }
+
+    /// Upgrade up to `budget` rows left behind by a deferred migration.
+    #[wasm_bindgen(js_name = compactSchemas)]
+    pub fn compact_schemas(&mut self, budget: u32) -> String {
+        count_result_json(self.session.write(|conn| conn.compact_schemas(budget as usize).map(|count| count as u32)))
     }
 
     /// Begin an explicit transaction; the image is unchanged until commit or

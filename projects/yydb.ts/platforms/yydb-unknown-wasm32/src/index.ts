@@ -172,7 +172,8 @@ export type WasmSession = {
     getSchema(): string;
     queryVos(source: string): string;
     executeVosWrite(source: string): string;
-    migrateSchema(document: string, renames_json?: string | null): string;
+    migrateSchema(document: string, renames_json?: string | null, mode?: string | null): string;
+    compactSchemas(budget: number): string;
     begin(): string;
     commit(): string;
     rollback(): string;

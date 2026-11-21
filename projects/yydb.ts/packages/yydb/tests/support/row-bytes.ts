@@ -2,7 +2,7 @@
 // Tests read the stored tags here to assert placement decisions on the bytes
 // the database actually keeps, not on a JSON projection of them.
 
-export const ROW_CODEC_VERSION = 1;
+export const ROW_CODEC_VERSION = 3;
 
 export const TAG_BOOL = 0x01;
 export const TAG_I64 = 0x02;
@@ -28,9 +28,9 @@ export interface StoredColumn {
  * Decodes the column names and value tags of one stored row.
  *
  * The layout is `version | u16 column count | null bitmap | names | values`,
- * where each name is `u16 length + UTF-8` and each non-null value is a tag
+ * where each name is `u32 length + UTF-8` and each non-null value is a tag
  * byte plus a payload sized by that tag. `bytes` holds the value content, so
- * the `u16` length prefix of text and byte payloads is stripped.
+ * the `u32` length prefix of text and byte payloads is stripped.
  */
 export function decodeStoredRow(row: Uint8Array): Map<string, StoredColumn> {
     const bytes = Buffer.from(row);
@@ -47,8 +47,8 @@ export function decodeStoredRow(row: Uint8Array): Map<string, StoredColumn> {
 
     const names: string[] = [];
     for (let index = 0; index < columns; index += 1) {
-        const length = bytes.readUInt16LE(offset);
-        offset += 2;
+        const length = bytes.readUInt32LE(offset);
+        offset += 4;
         names.push(bytes.toString("utf8", offset, offset + length));
         offset += length;
     }
@@ -86,7 +86,7 @@ function valueLayout(bytes: Buffer, offset: number, tag: number): { size: number
             return { size: 18, prefix: 0 };
         case TAG_TEXT:
         case TAG_BYTES:
-            return { size: 2 + bytes.readUInt16LE(offset), prefix: 2 };
+            return { size: 4 + bytes.readUInt32LE(offset), prefix: 4 };
         case TAG_VECTOR:
             return { size: 2 + 4 + bytes.readUInt32LE(offset + 2), prefix: 0 };
         case TAG_OBJECT:
@@ -95,10 +95,10 @@ function valueLayout(bytes: Buffer, offset: number, tag: number): { size: number
             const flags = bytes[offset + 40];
             let cursor = offset + 41;
             if ((flags & 0b01) !== 0) {
-                cursor += 2 + bytes.readUInt16LE(cursor);
+                cursor += 4 + bytes.readUInt32LE(cursor);
             }
             if ((flags & 0b10) !== 0) {
-                cursor += 2 + bytes.readUInt16LE(cursor);
+                cursor += 4 + bytes.readUInt32LE(cursor);
             }
             return { size: cursor - offset + 40, prefix: 0 };
         }

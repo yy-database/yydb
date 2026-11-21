@@ -225,21 +225,34 @@ test("unsupported pipeline spellings are refused with stable diagnostics", async
         const rejections: ReadonlyArray<readonly [string, RegExp]> = [
             ["P.all().sortBy(x => x.score).collect()", /unsupported pipeline method/],
             ["P.all().filter(x => x.name.eq(\"alpha\")).collect()", /unsupported predicate method/],
-            ["P.all().filter(x => !x.active).collect()", /field paths rooted at the lambda parameter/],
             ["P.all().filter(x => x.active && x.score.gt(15)).collect()", /unsupported predicate method/],
-            ["P.all().map(x => x.{ label: name }).collect()", /field paths rooted at the lambda parameter/],
         ];
         for (const [source, pattern] of rejections) {
             const rejection = await rejectDiagnostic(() => database.query(source));
             assert.equal(rejection.code, "yydb.schema.invalid", source);
             assert.match(rejection.message, pattern, source);
         }
+
+        // VOS operations.md 明确支持谓词取反与投影改名，二者不再属于拒绝面。
+        assert.deepEqual(
+            await database.query("P.all().filter(x => !x.active).map(x => x.{ name }).collect()"),
+            [{ name: "alpha" }],
+        );
+        assert.deepEqual(
+            await database.query("P.all().sort_by(x => x.p_id).map(x => x.{ label: name }).collect()"),
+            [{ label: "delta" }, { label: "alpha" }, { label: "charlie" }],
+        );
     });
 });
 
-test("aggregation and lookup terminals are not executable in Phase 1", async () => {
+test("count and primary-key lookup execute on the wire while any/first stay composed in the facade", async () => {
     await seededDatabase(async (database) => {
-        for (const source of ["P.all().count()", "P.all().any()", "P.all().first()", "P.get(1)"]) {
+        // VOS 操作表把 count/get 列为终结操作；any/first 由 TS 门面用 take+collect 组合。
+        assert.deepEqual(await database.query("P.all().count()"), [{ count: 3 }]);
+        assert.deepEqual(await database.query("P.get(1)"), [
+            { p_id: 1, name: "delta", score: 30, active: true },
+        ]);
+        for (const source of ["P.all().any()", "P.all().first()"]) {
             const rejection = await rejectDiagnostic(() => database.query(source));
             assert.equal(rejection.code, "yydb.schema.invalid", source);
             assert.match(rejection.message, /pipelines ending in `\.collect\(\)`/, source);

@@ -58,8 +58,10 @@ export interface NativeDatabase {
     prepare(source: string): NativeStatement;
     /** Execute a previously prepared statement with optional JSON parameters. */
     queryPrepared(statement: NativeStatement, paramsJson?: string | null): string;
-    /** Publish a new schema version, optionally with rename map. */
-    migrateSchema(document: string, renamesJson?: string | null): void;
+    /** Publish a new schema version, optionally with rename map and migration mode. */
+    migrateSchema(document: string, renamesJson?: string | null, mode?: string | null): void;
+    /** Upgrade up to `budget` rows left behind by a deferred migration; returns the count. */
+    compactSchemas(budget: number): number;
     /** Publish a logical `file` value (`.yydx` layouts only); returns the tagged descriptor JSON `{"$yydb":"file",…}`. */
     putFile(payload: Uint8Array, chunkSize: number, name: string | null, mediaType: string | null): string;
     /** Read one VOS window of a `file` value; `descriptorJson` is the tagged form from `putFile` or a `file` column. */

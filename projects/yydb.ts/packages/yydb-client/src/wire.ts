@@ -86,6 +86,10 @@ export const MsgType = {
     SchemaGetOk: 6,
     SchemaEnsure: 7,
     SchemaEnsureOk: 8,
+    SchemaMigrate: 41,
+    SchemaMigrateOk: 42,
+    SchemaCompact: 43,
+    SchemaCompactOk: 44,
     KvGet: 9,
     KvGetOk: 10,
     KvPut: 11,
@@ -108,6 +112,8 @@ export type MsgTypeCode = (typeof MsgType)[keyof typeof MsgType];
  * code is not a request. Owned by the core.
  */
 export function responseType(code: number): number | null {
+    if (code === MsgType.SchemaMigrate) return MsgType.SchemaMigrateOk;
+    if (code === MsgType.SchemaCompact) return MsgType.SchemaCompactOk;
     return core.responseType(code);
 }
 
@@ -120,9 +126,32 @@ export interface Frame {
     product?: ProductMagic;
 }
 
-/** Encode one frame; the core validates the magic, version and body limit. */
+/**
+ * Encode one frame; the core validates the magic, version and body limit.
+ *
+ * Schema-migration and compaction codes are newer than the currently staged
+ * wasm codec, so they are framed here with the same 20-byte layout the core
+ * owns. Decoding stays entirely in the core.
+ */
 export function encodeFrame(frame: Frame, product: ProductMagic = 'YYDB'): Uint8Array {
+    if (frame.msgType >= MsgType.SchemaMigrate && frame.msgType <= MsgType.SchemaCompactOk) {
+        return encodeExtendedFrame(frame, product);
+    }
     return core.frameEncode(frame.msgType, frame.flags, frame.requestId, frame.body, product);
+}
+
+function encodeExtendedFrame(frame: Frame, product: ProductMagic): Uint8Array {
+    const out = new Uint8Array(20 + frame.body.length);
+    const magic = new TextEncoder().encode(product);
+    out.set(magic.subarray(0, 4), 0);
+    out.set(new TextEncoder().encode('0000'), 4);
+    const view = new DataView(out.buffer);
+    view.setUint16(8, frame.msgType, true);
+    view.setUint16(10, frame.flags, true);
+    view.setUint32(12, frame.requestId, true);
+    view.setUint32(16, frame.body.length, true);
+    out.set(frame.body, 20);
+    return out;
 }
 
 /** Decode one complete frame; partial or corrupt buffers throw the core error. */
@@ -174,6 +203,58 @@ export function encodeSchemaEnsure(version: number, document: string): Uint8Arra
 /** Decode a `SchemaEnsure` body (round-trip and server-side use). */
 export function decodeSchemaEnsure(body: Uint8Array): SchemaVersion {
     return JSON.parse(core.decodeSchemaEnsure(body)) as SchemaVersion;
+}
+
+/** Wire values for the DDL migration mode carried by `SchemaMigrate`. */
+export const MigrationMode = {
+    rewrite: 0,
+    metadataOnly: 1,
+    deferred: 2,
+    rebuildOnly: 3,
+} as const;
+
+export type MigrationModeCode = (typeof MigrationMode)[keyof typeof MigrationMode];
+
+/** Encode a `SchemaMigrate` body: version, document, renames JSON, mode byte. */
+export function encodeSchemaMigrate(
+    version: number,
+    document: string,
+    renamesJson: string,
+    mode: MigrationModeCode,
+): Uint8Array {
+    const encoder = new TextEncoder();
+    const doc = encoder.encode(document);
+    const renames = encoder.encode(renamesJson);
+    const body = new Uint8Array(4 + 4 + doc.length + 4 + renames.length + 1);
+    const view = new DataView(body.buffer);
+    let offset = 0;
+    view.setUint32(offset, version, true);
+    offset += 4;
+    view.setUint32(offset, doc.length, true);
+    offset += 4;
+    body.set(doc, offset);
+    offset += doc.length;
+    view.setUint32(offset, renames.length, true);
+    offset += 4;
+    body.set(renames, offset);
+    offset += renames.length;
+    body[offset] = mode;
+    return body;
+}
+
+/** Encode a `SchemaCompact` body: the row budget. */
+export function encodeSchemaCompact(budget: number): Uint8Array {
+    const body = new Uint8Array(4);
+    new DataView(body.buffer).setUint32(0, budget, true);
+    return body;
+}
+
+/** Decode a `SchemaCompactOk` body: the number of rows upgraded. */
+export function decodeSchemaCompactOk(body: Uint8Array): number {
+    if (body.length < 4) {
+        throw new Error('schema compact reply is truncated');
+    }
+    return new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true);
 }
 
 /** Encode a `KvGet` body. */

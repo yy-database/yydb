@@ -149,6 +149,23 @@ pub fn introspect_schema_json(source: &str) -> String {
     }
 }
 
+pub(crate) fn count_result_json(result: Result<u32>) -> String {
+    match result {
+        Ok(count) => json!({
+            "ok": true,
+            "count": count,
+            "error": JsonValue::Null,
+        })
+        .to_string(),
+        Err(err) => json!({
+            "ok": false,
+            "count": 0,
+            "error": err_diag(&err),
+        })
+        .to_string(),
+    }
+}
+
 pub(crate) fn unit_result_json(result: Result<()>) -> String {
     match result {
         Ok(()) => json!({
@@ -235,6 +252,7 @@ fn execution_type_json(ty: Type) -> JsonValue {
         Type::Null => json!({ "kind": "null" }),
         Type::Bool => json!({ "kind": "bool" }),
         Type::I64 => json!({ "kind": "i64" }),
+        Type::F64 => json!({ "kind": "f64" }),
         Type::Text => json!({ "kind": "text" }),
         Type::Bytes => json!({ "kind": "bytes" }),
         Type::File => json!({ "kind": "file" }),

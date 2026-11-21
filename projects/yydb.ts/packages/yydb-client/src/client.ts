@@ -3,13 +3,18 @@ import {
     decodeErrorBody,
     decodeKvGetOk,
     decodeScalarCallOk,
+    decodeSchemaCompactOk,
     decodeSchemaGetOk,
     encodeAuthenticate,
     encodeKvGet,
     encodeKvPut,
     encodeMicroRegister,
     encodeScalarCall,
+    encodeSchemaCompact,
     encodeSchemaEnsure,
+    encodeSchemaMigrate,
+    MigrationMode,
+    type MigrationModeCode,
     responseType,
     Frame,
     MicroRegisterPayload,
@@ -173,6 +178,32 @@ export class Client {
 
     async ensureSchema(version: number, document: string): Promise<void> {
         await this.roundtrip(MsgType.SchemaEnsure, encodeSchemaEnsure(version, document));
+    }
+
+    /**
+     * Publish a schema migration under an explicit DDL policy.
+     *
+     * The policy travels with the change statement, not with the schema
+     * document. `deferred` keeps old rows readable until
+     * {@link compactSchemas}.
+     */
+    async migrateSchema(
+        version: number,
+        document: string,
+        renames: readonly Record<string, string>[] = [],
+        mode: keyof typeof MigrationMode = 'rewrite',
+    ): Promise<void> {
+        const renamesJson = renames.length ? JSON.stringify(renames) : '';
+        await this.roundtrip(
+            MsgType.SchemaMigrate,
+            encodeSchemaMigrate(version, document, renamesJson, MigrationMode[mode] as MigrationModeCode),
+        );
+    }
+
+    /** Upgrade up to `budget` rows left behind by a deferred migration. */
+    async compactSchemas(budget = 1024): Promise<number> {
+        const response = await this.roundtrip(MsgType.SchemaCompact, encodeSchemaCompact(budget));
+        return decodeSchemaCompactOk(response.body);
     }
 
     async get(key: string): Promise<Uint8Array | null> {
