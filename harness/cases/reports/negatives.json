@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-21T07:05:02.7912847Z",
+  "generatedAt": "2026-11-21T08:04:57.091Z",
   "oracleVersion": "yydb-admission-oracle/1.0.0",
-  "runMode": "source",
+  "runMode": "install",
   "results": [
     {
       "name": "vos-duplicate-accepted",

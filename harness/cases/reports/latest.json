@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-11-21T07:05:43.443Z",
+  "generatedAt": "2026-11-21T08:05:12.320Z",
   "oracle": {
     "version": "yydb-admission-oracle/1.0.0",
     "model": "人工行/索引预期 + 冻结 schema 文档 + 独立 FNV-1a 指纹 + 重开结果"
   },
   "identity": {
     "repository": "E:\\数据库研究\\yydb\\",
-    "gitHead": "3def349c6dc8e323527b2c2261ea6d5ebd30a8b9",
+    "gitHead": "fbc680d4d66784f9c1af780af162e531802c9380",
     "gitBranch": "dev",
-    "gitStatusShort": "M package.json\n?? harness/",
+    "gitStatusShort": "M harness/cases/manifest.json\n M harness/cases/reports/latest.json\n M harness/cases/reports/negatives.json\n M projects/yydb.ts/packages/yydb/package.json",
     "product": "@yydb/yydb",
     "productVersion": "0.1.18",
     "node": "v24.18.0",
@@ -60,7 +60,7 @@
       "tarballs": [
         {
           "name": "yydb-yydb-0.1.18.tgz",
-          "sha256": "1ffc626c5383d1d7b38004c3dba1cf0cc0109a200cc62b718a6707793461f6e3"
+          "sha256": "3833cff815e25574fdc37a588884ab68e596f767f8118fbb745ae8dfbbc3497e"
         },
         {
           "name": "yydb-yydb-client-0.1.18.tgz",
@@ -295,101 +295,102 @@
         {
           "id": "remote.install-serve",
           "expected": "安装态 yydb serve 能从包 exports 启动（包内 runtime 文件齐全）",
-          "actual": "启动失败：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
-          "verdict": "行为错误",
+          "actual": "serve ready 127.0.0.1:58960",
+          "verdict": "通过",
           "owner": "packaging/CLI：包 files 与运行时资源"
         },
         {
           "id": "remote.tcp-kv",
           "expected": "TCP 连接成功；二进制 KV 精确往返；缺失键返回 null；serverVersion 非空",
-          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
-          "verdict": "环境未出证",
+          "actual": "version=0.0.1 bytes=000102ff missing=null",
+          "verdict": "通过",
           "owner": "protocol.yy/client：帧、握手与传输失败"
         },
         {
           "id": "remote.schema",
           "expected": "远端 ensureSchema + getSchema：version=1 且包含 table Note",
-          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
-          "verdict": "环境未出证",
+          "actual": "version=1 head=\"table Note {\\n    @@note_id: i64,\\n    tex\"",
+          "verdict": "通过",
           "owner": "execution/storage：远端 KV/schema 数据面"
         },
         {
           "id": "remote.multi-client",
           "expected": "两个客户端互相可见写入；关闭 c2 后 c1 仍可读",
-          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
-          "verdict": "环境未出证",
+          "actual": "c1SeesC2=true c2SeesC1=true c1AfterC2Close=true",
+          "verdict": "通过",
           "owner": "client：远端 VOS 能力面"
         },
         {
           "id": "remote.capability-honesty",
           "expected": "能力声明与真实行为一致：KV/schema=true，VOS query/prepared/transactions=false",
-          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
-          "verdict": "环境未出证",
-          "owner": "client：远端 VOS 能力面"
+          "actual": "{\"kv\":{\"get\":true,\"put\":true},\"schema\":{\"ensure\":true,\"get\":true,\"migrate\":false},\"query\":false,\"prepared\":false,\"transactions\":false}",
+          "verdict": "通过",
+          "owner": "client：远端 VOS 能力面",
+          "note": "本 lane 只核对声明与失败行为一致，不把 KV/schema 当作 VOS 数据面。"
         },
         {
           "id": "remote.vos-table",
           "expected": "远端正式 Client 能执行 client.table(Note)（VOS 数据面）",
-          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
-          "verdict": "环境未出证",
+          "actual": "rejected code=yydb.unsupported phase=execute execution=not-sent",
+          "verdict": "能力缺失",
           "owner": "client：远端 VOS 能力面"
         },
         {
           "id": "remote.vos-prepare",
           "expected": "远端正式 Client 能执行 client.prepare(...)（VOS 数据面）",
-          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
-          "verdict": "环境未出证",
+          "actual": "rejected code=yydb.unsupported phase=execute execution=not-sent",
+          "verdict": "能力缺失",
           "owner": "client：远端 VOS 能力面"
         },
         {
           "id": "remote.vos-transaction",
           "expected": "远端正式 Client 能执行 client.transaction(fn)（VOS 数据面）",
-          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
-          "verdict": "环境未出证",
+          "actual": "rejected code=yydb.unsupported phase=execute execution=not-sent",
+          "verdict": "能力缺失",
           "owner": "client：远端 VOS 能力面"
         },
         {
           "id": "remote.disconnect",
           "expected": "服务端被杀后 put 以 yydb.client.transport_failure 显式失败（无静默成功）",
-          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
-          "verdict": "环境未出证",
-          "owner": "protocol.yy/client：帧、握手与传输失败"
+          "actual": "code=yydb.client.transport_failure phase=execute message=kvPut: transport failed",
+          "verdict": "通过",
+          "owner": "protocol.yy/client：帧、握手与传输失败",
+          "note": "断开后 lifecycle=ready（客户端未回退为 closed，但操作已失败）。"
         },
         {
           "id": "remote.ws-kv",
           "expected": "WS 连接成功且 KV 往返为 ws-value",
-          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
-          "verdict": "环境未出证",
+          "actual": "value=ws-value",
+          "verdict": "通过",
           "owner": "protocol.yy/client：帧、握手与传输失败"
         },
         {
           "id": "remote.auth-reject",
           "expected": "正确 token 连接成功；错误 token 以 database.auth.token_invalid 在 connect 阶段拒绝",
-          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
-          "verdict": "环境未出证",
+          "actual": "good=ok wrong=database.auth.token_invalid@connect",
+          "verdict": "通过",
           "owner": "database.server：认证与角色权限"
         },
         {
           "id": "remote.auth-roles",
           "expected": "Writer 角色：KV 可用；ensureSchema 以 database.auth.insufficient_permission 拒绝",
-          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
-          "verdict": "环境未出证",
+          "actual": "kv=ok schema=database.auth.insufficient_permission",
+          "verdict": "通过",
           "owner": "database.server：认证与角色权限"
         }
       ],
-      "verdict": "行为错误",
-      "firstDivergence": "remote.install-serve: 启动失败：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+      "verdict": "能力缺失",
+      "firstDivergence": "remote.vos-table: rejected code=yydb.unsupported phase=execute execution=not-sent"
     }
   ],
   "summary": {
     "cases": 3,
     "lanes": 39,
-    "passing": 23,
+    "passing": 32,
     "byVerdict": {
-      "通过": 23,
-      "行为错误": 4,
-      "能力缺失": 1,
-      "环境未出证": 11
+      "通过": 32,
+      "行为错误": 3,
+      "能力缺失": 4
     }
   },
   "negative": null,
