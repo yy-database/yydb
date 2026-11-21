@@ -1,0 +1,397 @@
+{
+  "generatedAt": "2026-11-21T07:05:43.443Z",
+  "oracle": {
+    "version": "yydb-admission-oracle/1.0.0",
+    "model": "人工行/索引预期 + 冻结 schema 文档 + 独立 FNV-1a 指纹 + 重开结果"
+  },
+  "identity": {
+    "repository": "E:\\数据库研究\\yydb\\",
+    "gitHead": "3def349c6dc8e323527b2c2261ea6d5ebd30a8b9",
+    "gitBranch": "dev",
+    "gitStatusShort": "M package.json\n?? harness/",
+    "product": "@yydb/yydb",
+    "productVersion": "0.1.18",
+    "node": "v24.18.0",
+    "rustc": "rustc 1.101.0-nightly (1c3a65069 2026-11-02)",
+    "cargo": "cargo 1.101.0-nightly (31d3246e0 2026-10-27)",
+    "platform": "win32-x64",
+    "entryMode": "install",
+    "pins": {
+      "boost": {
+        "name": "database",
+        "url": "https://github.com/oovm/boost.rs.git",
+        "rev": "59f0667fbffa421db601f50cfa2d646c4d8e3dba"
+      },
+      "yydb": {
+        "name": "yydb",
+        "url": "https://github.com/oovm/boost.rs.git",
+        "rev": "59f0667fbffa421db601f50cfa2d646c4d8e3dba"
+      },
+      "vos": {
+        "name": "vos",
+        "url": "https://github.com/voml/vos-language.git",
+        "rev": "387d9fc3c9a556ddb8a433c627a866a2918d0186"
+      }
+    },
+    "artifacts": {
+      "productEntry": {
+        "path": "node_modules/@yydb/yydb/dist/index.js",
+        "sha256": "170152a1fce9c660ecdb76f7864975dc16ac4ba8566c3b2e5d7ae733f5024d85",
+        "bytes": 590
+      },
+      "clientNode": {
+        "path": "node_modules/@yydb/yydb-client/dist/node.js",
+        "sha256": "1f8ab57c46c80b2b9daec2b9a1d4ee8f9d520eeb8321c2f6991700c8296ec282",
+        "bytes": 1961
+      },
+      "wasm": {
+        "path": "node_modules/@yydb/yydb-unknown-wasm32/lib/yydb_wasm_bg.wasm",
+        "sha256": "f70fc8a59a0827756d094b49db0d25edd3739090955276e00cd7990987ea1a78",
+        "bytes": 2563387
+      },
+      "addon": {
+        "path": "node_modules/@yydb/yydb-win32-x64/lib/yydb-win32-x64-msvc.node",
+        "sha256": "db80f313e7d15ca266012d8d6efee08408ac098f1b78dce74396a605be50398b",
+        "bytes": 4011008
+      }
+    },
+    "installArtifacts": {
+      "app": "install/app",
+      "tarballs": [
+        {
+          "name": "yydb-yydb-0.1.18.tgz",
+          "sha256": "1ffc626c5383d1d7b38004c3dba1cf0cc0109a200cc62b718a6707793461f6e3"
+        },
+        {
+          "name": "yydb-yydb-client-0.1.18.tgz",
+          "sha256": "201805bb275ebc74bbdbbca55f455f6451941ff07c87267865d6f80c9a514087"
+        },
+        {
+          "name": "yydb-yydb-unknown-wasm32-0.1.18.tgz",
+          "sha256": "4a6ba3355873224e0d2418b1a2cd31a3c6a111d48fcc0d3ebd64b71c125fc450"
+        },
+        {
+          "name": "yydb-yydb-win32-x64-0.1.18.tgz",
+          "sha256": "dd290eb073371f33c79d34cc7d38ab6c490b39a413fb8f0ba8c379c2dd8ee6f0"
+        }
+      ]
+    }
+  },
+  "run": {
+    "mode": "install",
+    "caseFilter": null,
+    "negative": null,
+    "allCases": true
+  },
+  "cases": [
+    {
+      "id": "YYDB-VOS-01",
+      "checks": [
+        {
+          "id": "vos.schema-document",
+          "expected": "version=1 且 document 逐字节等于冻结文本（fingerprint=6fde74c50b9cb77b）",
+          "actual": "version=1 document=\"table Account {\\n    @@account_id: utf8,\\n    amount: i64,\\n    label: utf8,\\n}\\n\\ntable Ledger {\\n    @@ledger_id: i64,\\n    account_id: utf8,\\n    @order_code: utf8,\\n    amount: i64,\\n}\\n\"",
+          "verdict": "通过",
+          "owner": "execution/catalog：schema 文档、版本与 fingerprint 投影"
+        },
+        {
+          "id": "vos.schema-fingerprint",
+          "expected": "fingerprint=6fde74c50b9cb77b revision=1",
+          "actual": "fingerprint=6fde74c50b9cb77b revision=1",
+          "verdict": "通过",
+          "owner": "execution/catalog：schema 文档、版本与 fingerprint 投影",
+          "note": "fingerprint 由冻结文本在用例内独立按 FNV-1a 64 重算，不读取 engine 输出作为预期。"
+        },
+        {
+          "id": "vos.prepared-info",
+          "expected": "schemaFingerprint=6fde74c50b9cb77b schemaRevision=1 parameters=[min,max]",
+          "actual": "schemaFingerprint=6fde74c50b9cb77b schemaRevision=1 parameters=[{\"name\":\"min\",\"index\":0,\"slotTy\":\"any\",\"usageCount\":1},{\"name\":\"max\",\"index\":1,\"slotTy\":\"any\",\"usageCount\":1}]",
+          "verdict": "通过",
+          "owner": "binding：prepared 参数与 i64 编解码"
+        },
+        {
+          "id": "vos.prepared-multi-param",
+          "expected": "rows=2 {account_id:text:ACC-A,amount:int:100,ledger_id:int:1,order_code:text:ORD-A} | {account_id:text:ACC-B,amount:int:50,ledger_id:int:2,order_code:text:ORD-B}",
+          "verdict": "通过",
+          "actual": "rows=2 与独立预期逐行一致",
+          "owner": "binding：prepared 参数与 i64 编解码"
+        },
+        {
+          "id": "vos.prepared-empty-range",
+          "expected": "rows=0 ",
+          "verdict": "通过",
+          "actual": "rows=0 与独立预期逐行一致",
+          "owner": "binding：prepared 参数与 i64 编解码"
+        },
+        {
+          "id": "vos.txn-two-tables",
+          "expected": "提交后 Account ACC-A=900、ACC-B=500，Ledger 3 行（追加 ORD-C=25）",
+          "actual": "accounts=2 ledger=3 与独立预期一致",
+          "verdict": "通过",
+          "owner": "execution/storage：事务原子性、唯一约束与回滚"
+        },
+        {
+          "id": "vos.duplicate-business-key",
+          "expected": "重复 ORD-C 以 yydb.unique.violation 拒绝；ACC-B 与 Ledger 均保持事务前状态",
+          "actual": "rejected code=yydb.unique.violation；回滚=一致",
+          "verdict": "通过",
+          "owner": "execution/storage：事务原子性、唯一约束与回滚"
+        },
+        {
+          "id": "vos.rollback-user-error",
+          "expected": "RangeError 原样抛给调用方；ACC-B 与 Ledger 不变；连接仍可用",
+          "actual": "RangeError:RangeError；accounts=一致 ledger=一致",
+          "verdict": "通过",
+          "owner": "execution/storage：事务原子性、唯一约束与回滚"
+        },
+        {
+          "id": "vos.primary-key-single-row",
+          "expected": "同主键 insert 为键控覆盖：只保留 1 行且值为最新（contract: database.execution/tests/engine/unique_index.rs 同名用例）",
+          "actual": "rows=1 值为最新",
+          "verdict": "通过",
+          "owner": "execution/storage：事务原子性、唯一约束与回滚"
+        },
+        {
+          "id": "vos.exact-i64",
+          "expected": "rows=1 {account_id:text:ACC-A,amount:int:9007199254740993,ledger_id:int:9007199254740993,order_code:text:ORD-BIG}",
+          "verdict": "通过",
+          "actual": "rows=1 与独立预期逐行一致",
+          "owner": "binding：prepared 参数与 i64 编解码"
+        },
+        {
+          "id": "vos.unique-index-point-query",
+          "expected": "rows=1 {account_id:text:ACC-A,amount:int:9007199254740993,ledger_id:int:9007199254740993,order_code:text:ORD-BIG}",
+          "verdict": "通过",
+          "actual": "rows=1 与独立预期逐行一致",
+          "owner": "execution/storage：事务原子性、唯一约束与回滚",
+          "note": "只能核对结果等价；产品未暴露 access path，无法断言是否走索引。"
+        },
+        {
+          "id": "vos.crash-before-commit",
+          "expected": "未提交事务随进程死亡消失：ACC-A=900 且无 ORD-PRE",
+          "actual": "accounts/ledger 与崩溃前预期一致",
+          "verdict": "通过",
+          "owner": "execution/storage：提交后重开与 WAL 恢复"
+        },
+        {
+          "id": "vos.crash-after-committed",
+          "expected": "确认提交后 SIGKILL：ACC-A=800，Ledger 含 ORD-COM=40",
+          "actual": "accounts=2 ledger=5 与独立预期一致",
+          "verdict": "通过",
+          "owner": "execution/storage：提交后重开与 WAL 恢复"
+        },
+        {
+          "id": "vos.reopen-index-oracle",
+          "expected": "rows=1 {account_id:text:ACC-A,amount:int:40,ledger_id:int:4,order_code:text:ORD-COM}",
+          "verdict": "通过",
+          "actual": "rows=1 与独立预期逐行一致",
+          "owner": "execution/storage：提交后重开与 WAL 恢复"
+        },
+        {
+          "id": "vos.reopen-schema-fingerprint",
+          "expected": "重开后 version=1 fingerprint=6fde74c50b9cb77b",
+          "actual": "version=1 fingerprint=6fde74c50b9cb77b documentMatch=true",
+          "verdict": "通过",
+          "owner": "execution/storage：提交后重开与 WAL 恢复"
+        }
+      ],
+      "verdict": "通过",
+      "firstDivergence": null
+    },
+    {
+      "id": "YYDB-DDL-02",
+      "checks": [
+        {
+          "id": "ddl.unpublished-rename",
+          "expected": "DdlSession 排队 rename 后不 commit：version/document/rows 均不变",
+          "actual": "version=1 未变，rows=2 未变",
+          "verdict": "通过",
+          "owner": "execution/catalog：schema 版本发布与文档投影"
+        },
+        {
+          "id": "ddl.publish-rename-field",
+          "expected": "commit rename label→display_name：version=2 且文档等于冻结文本",
+          "actual": "version=2 documentMatch=true",
+          "verdict": "通过",
+          "owner": "execution/catalog：schema 版本发布与文档投影"
+        },
+        {
+          "id": "ddl.rename-identity",
+          "expected": "rows=2 {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1} | {item_id:int:2,label:text:b,qty:int:4,sku:text:S-2}",
+          "verdict": "通过",
+          "actual": "rows=2 与独立预期逐行一致",
+          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+        },
+        {
+          "id": "ddl.old-prepared-invalidated",
+          "expected": "发布后旧 prepared isClosed=true，execute 抛 yydb.statement.closed",
+          "actual": "closed=true code=yydb.statement.closed",
+          "verdict": "通过",
+          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+        },
+        {
+          "id": "ddl.rename-new-write",
+          "expected": "新行使用 display_name；全量结果为 2 旧键行 + 1 新键行",
+          "actual": "rows=3 与独立预期一致",
+          "verdict": "通过",
+          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+        },
+        {
+          "id": "ddl.reopen-after-publish",
+          "expected": "发布后重开：version=2、文档不变、3 行 identity 结构不变",
+          "actual": "version/document/rows 与发布态一致",
+          "verdict": "通过",
+          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+        },
+        {
+          "id": "ddl.publish-rename-unique",
+          "expected": "rename sku→code 后 version=2 且文档含 @code",
+          "actual": "version=2 documentMatch=true",
+          "verdict": "通过",
+          "owner": "execution/catalog：schema 版本发布与文档投影"
+        },
+        {
+          "id": "ddl.unique-index-rebuild",
+          "expected": "rename 后唯一约束仍生效：插入重复 code=S-1 以 yydb.unique.violation 拒绝，行数不变",
+          "actual": "NO ERROR，行数 2→3",
+          "verdict": "行为错误",
+          "owner": "execution/storage：唯一索引重建"
+        },
+        {
+          "id": "ddl.add-field-over-data",
+          "expected": "有数据时新增 nullable 字段 note：发布成功，旧行仍可读（2 行）",
+          "actual": "rejected code=GenericFailure message={\"code\":\"yydb.unsupported\",\"operation\":\"unsupported\",\"retryable\":false,\"message\":\"unsupported: resolved VOS composite type is not in the execution slice\"}",
+          "verdict": "能力缺失",
+          "owner": "execution：VOS Option 复合类型未进入执行切片"
+        },
+        {
+          "id": "ddl.illegal-type-change",
+          "expected": "qty i64→utf8 无 rename：拒绝迁移，version/document/rows 全不变",
+          "actual": "ACCEPTED；version=1→2 docChanged=true rowsChanged=false",
+          "verdict": "行为错误",
+          "owner": "execution/storage：迁移合法性校验"
+        },
+        {
+          "id": "ddl.wasm-opfs-reload",
+          "expected": "真实 Chromium + OPFS：rename 后关闭并以新句柄重开，schema 显示新字段、旧行保留旧键 identity",
+          "actual": "browser=chromium 156.0.8078.4 子项 2/2 通过",
+          "verdict": "通过",
+          "owner": "yydb-wasm/OPFS + light-db 浏览器路径"
+        },
+        {
+          "id": "ddl.wasm-opfs-failure",
+          "expected": "真实 Chromium + OPFS：非法迁移拒绝且 schema 不变；失败后仍可写入，再次重开数据持久",
+          "actual": "3/3 子项失败：browser.illegal-rejected:ok=true version=3; browser.usable-after-failure:insert=false rows=1; browser.reload-durable:[{\"account_id\":\"A-1\",\"amount\":1,\"label\":\"one\"}]",
+          "verdict": "行为错误",
+          "owner": "yydb-wasm/OPFS + light-db 浏览器路径"
+        }
+      ],
+      "verdict": "行为错误",
+      "firstDivergence": "ddl.unique-index-rebuild: NO ERROR，行数 2→3"
+    },
+    {
+      "id": "YYDB-REMOTE-03",
+      "checks": [
+        {
+          "id": "remote.install-serve",
+          "expected": "安装态 yydb serve 能从包 exports 启动（包内 runtime 文件齐全）",
+          "actual": "启动失败：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "verdict": "行为错误",
+          "owner": "packaging/CLI：包 files 与运行时资源"
+        },
+        {
+          "id": "remote.tcp-kv",
+          "expected": "TCP 连接成功；二进制 KV 精确往返；缺失键返回 null；serverVersion 非空",
+          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "verdict": "环境未出证",
+          "owner": "protocol.yy/client：帧、握手与传输失败"
+        },
+        {
+          "id": "remote.schema",
+          "expected": "远端 ensureSchema + getSchema：version=1 且包含 table Note",
+          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "verdict": "环境未出证",
+          "owner": "execution/storage：远端 KV/schema 数据面"
+        },
+        {
+          "id": "remote.multi-client",
+          "expected": "两个客户端互相可见写入；关闭 c2 后 c1 仍可读",
+          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "verdict": "环境未出证",
+          "owner": "client：远端 VOS 能力面"
+        },
+        {
+          "id": "remote.capability-honesty",
+          "expected": "能力声明与真实行为一致：KV/schema=true，VOS query/prepared/transactions=false",
+          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "verdict": "环境未出证",
+          "owner": "client：远端 VOS 能力面"
+        },
+        {
+          "id": "remote.vos-table",
+          "expected": "远端正式 Client 能执行 client.table(Note)（VOS 数据面）",
+          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "verdict": "环境未出证",
+          "owner": "client：远端 VOS 能力面"
+        },
+        {
+          "id": "remote.vos-prepare",
+          "expected": "远端正式 Client 能执行 client.prepare(...)（VOS 数据面）",
+          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "verdict": "环境未出证",
+          "owner": "client：远端 VOS 能力面"
+        },
+        {
+          "id": "remote.vos-transaction",
+          "expected": "远端正式 Client 能执行 client.transaction(fn)（VOS 数据面）",
+          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "verdict": "环境未出证",
+          "owner": "client：远端 VOS 能力面"
+        },
+        {
+          "id": "remote.disconnect",
+          "expected": "服务端被杀后 put 以 yydb.client.transport_failure 显式失败（无静默成功）",
+          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "verdict": "环境未出证",
+          "owner": "protocol.yy/client：帧、握手与传输失败"
+        },
+        {
+          "id": "remote.ws-kv",
+          "expected": "WS 连接成功且 KV 往返为 ws-value",
+          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "verdict": "环境未出证",
+          "owner": "protocol.yy/client：帧、握手与传输失败"
+        },
+        {
+          "id": "remote.auth-reject",
+          "expected": "正确 token 连接成功；错误 token 以 database.auth.token_invalid 在 connect 阶段拒绝",
+          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "verdict": "环境未出证",
+          "owner": "database.server：认证与角色权限"
+        },
+        {
+          "id": "remote.auth-roles",
+          "expected": "Writer 角色：KV 可用；ensureSchema 以 database.auth.insufficient_permission 拒绝",
+          "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "verdict": "环境未出证",
+          "owner": "database.server：认证与角色权限"
+        }
+      ],
+      "verdict": "行为错误",
+      "firstDivergence": "remote.install-serve: 启动失败：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+    }
+  ],
+  "summary": {
+    "cases": 3,
+    "lanes": 39,
+    "passing": 23,
+    "byVerdict": {
+      "通过": 23,
+      "行为错误": 4,
+      "能力缺失": 1,
+      "环境未出证": 11
+    }
+  },
+  "negative": null,
+  "problems": []
+}

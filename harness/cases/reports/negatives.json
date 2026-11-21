@@ -1,0 +1,35 @@
+{
+  "generatedAt": "2026-11-21T07:05:02.7912847Z",
+  "oracleVersion": "yydb-admission-oracle/1.0.0",
+  "runMode": "source",
+  "results": [
+    {
+      "name": "vos-duplicate-accepted",
+      "detected": true,
+      "expectedLane": "vos.duplicate-business-key",
+      "detail": "vos.duplicate-business-key verdict=行为错误 actual=实际拒绝 code=yydb.unique.violation",
+      "exitCode": 1
+    },
+    {
+      "name": "ddl-skip-rename-commit",
+      "detected": true,
+      "expectedLane": "ddl.publish-rename-field",
+      "detail": "ddl.publish-rename-field verdict=行为错误 actual=负例：跳过 commit，却断言改名已发布",
+      "exitCode": 1
+    },
+    {
+      "name": "remote-auth-accept-wrong-token",
+      "detected": true,
+      "expectedLane": "remote.auth-reject",
+      "detail": "remote.auth-reject verdict=行为错误 actual=实际拒绝 code=database.auth.token_invalid",
+      "exitCode": 1
+    },
+    {
+      "name": "remote-missing-vos-lane",
+      "detected": true,
+      "expectedLane": null,
+      "detail": "manifest 已报告声明 lane 缺失",
+      "exitCode": 1
+    }
+  ]
+}

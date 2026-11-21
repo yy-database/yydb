@@ -1,0 +1,775 @@
+{
+  "schemaVersion": 1,
+  "product": "@yydb/yydb",
+  "oracle": {
+    "version": "yydb-admission-oracle/1.0.0",
+    "model": "人工行/索引预期 + 冻结 schema 文档 + 独立 FNV-1a 指纹 + 重开结果",
+    "independence": "禁止用被测 engine 生成预期；fingerprint 由冻结文本在用例内重算"
+  },
+  "primaryLane": "install-state",
+  "runBook": {
+    "default": "node harness/cases/run-business-admission.mjs",
+    "source": "node harness/cases/run-business-admission.mjs --source",
+    "single": "node harness/cases/run-business-admission.mjs --case YYDB-DDL-02",
+    "negatives": [
+      "vos-duplicate-accepted",
+      "ddl-skip-rename-commit",
+      "remote-auth-accept-wrong-token",
+      "remote-missing-vos-lane"
+    ],
+    "exitCode": "任一 lane 非“通过”或 manifest 漂移 → 1；红测预期形态"
+  },
+  "cases": [
+    {
+      "id": "YYDB-VOS-01",
+      "applicability": "原生 VOS 作者面 + file 存储；不含远端",
+      "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+      "oracle": {
+        "version": "yydb-admission-oracle/1.0.0",
+        "model": "人工行/索引预期 + 冻结 schema 文档 + 独立 FNV-1a 指纹 + 重开结果"
+      },
+      "lanes": [
+        {
+          "id": "vos.schema-document",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "schema 文档归一化与版本投影",
+          "expected": "version=1 且 document 逐字节等于冻结文本（fingerprint=6fde74c50b9cb77b）",
+          "observed": {
+            "verdict": "通过",
+            "actual": "version=1 document=\"table Account {\\n    @@account_id: utf8,\\n    amount: i64,\\n    label: utf8,\\n}\\n\\ntable Ledger {\\n    @@ledger_id: i64,\\n    account_id: utf8,\\n    @order_code: utf8,\\n    amount: i64,\\n}\\n\""
+          },
+          "firstDivergence": null,
+          "owner": "execution/catalog：schema 文档、版本与 fingerprint 投影"
+        },
+        {
+          "id": "vos.schema-fingerprint",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "fingerprint 与冻结文本不一致",
+          "expected": "fingerprint=6fde74c50b9cb77b revision=1",
+          "observed": {
+            "verdict": "通过",
+            "actual": "fingerprint=6fde74c50b9cb77b revision=1"
+          },
+          "firstDivergence": null,
+          "owner": "execution/catalog：schema 文档、版本与 fingerprint 投影"
+        },
+        {
+          "id": "vos.prepared-info",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "prepared 元数据投影错误",
+          "expected": "schemaFingerprint=6fde74c50b9cb77b schemaRevision=1 parameters=[min,max]",
+          "observed": {
+            "verdict": "通过",
+            "actual": "schemaFingerprint=6fde74c50b9cb77b schemaRevision=1 parameters=[{\"name\":\"min\",\"index\":0,\"slotTy\":\"any\",\"usageCount\":1},{\"name\":\"max\",\"index\":1,\"slotTy\":\"any\",\"usageCount\":1}]"
+          },
+          "firstDivergence": null,
+          "owner": "binding：prepared 参数与 i64 编解码"
+        },
+        {
+          "id": "vos.prepared-multi-param",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "多参数绑定/顺序错误",
+          "expected": "rows=2 {account_id:text:ACC-A,amount:int:100,ledger_id:int:1,order_code:text:ORD-A} | {account_id:text:ACC-B,amount:int:50,ledger_id:int:2,order_code:text:ORD-B}",
+          "observed": {
+            "verdict": "通过",
+            "actual": "rows=2 与独立预期逐行一致"
+          },
+          "firstDivergence": null,
+          "owner": "binding：prepared 参数与 i64 编解码"
+        },
+        {
+          "id": "vos.prepared-empty-range",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "参数边界命中错误",
+          "expected": "rows=0 ",
+          "observed": {
+            "verdict": "通过",
+            "actual": "rows=0 与独立预期逐行一致"
+          },
+          "firstDivergence": null,
+          "owner": "binding：prepared 参数与 i64 编解码"
+        },
+        {
+          "id": "vos.txn-two-tables",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "跨表事务只提交一半",
+          "expected": "提交后 Account ACC-A=900、ACC-B=500，Ledger 3 行（追加 ORD-C=25）",
+          "observed": {
+            "verdict": "通过",
+            "actual": "accounts=2 ledger=3 与独立预期一致"
+          },
+          "firstDivergence": null,
+          "owner": "execution/storage：事务原子性、唯一约束与回滚"
+        },
+        {
+          "id": "vos.duplicate-business-key",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "唯一键重复未拒绝或部分写入",
+          "expected": "重复 ORD-C 以 yydb.unique.violation 拒绝；ACC-B 与 Ledger 均保持事务前状态",
+          "observed": {
+            "verdict": "通过",
+            "actual": "rejected code=yydb.unique.violation；回滚=一致"
+          },
+          "firstDivergence": null,
+          "owner": "execution/storage：事务原子性、唯一约束与回滚"
+        },
+        {
+          "id": "vos.rollback-user-error",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "用户异常后未回滚",
+          "expected": "RangeError 原样抛给调用方；ACC-B 与 Ledger 不变；连接仍可用",
+          "observed": {
+            "verdict": "通过",
+            "actual": "RangeError:RangeError；accounts=一致 ledger=一致"
+          },
+          "firstDivergence": null,
+          "owner": "execution/storage：事务原子性、唯一约束与回滚"
+        },
+        {
+          "id": "vos.primary-key-single-row",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "同主键插入产生第二行",
+          "expected": "同主键 insert 为键控覆盖：只保留 1 行且值为最新（contract: database.execution/tests/engine/unique_index.rs 同名用例）",
+          "observed": {
+            "verdict": "通过",
+            "actual": "rows=1 值为最新"
+          },
+          "firstDivergence": null,
+          "owner": "execution/storage：事务原子性、唯一约束与回滚"
+        },
+        {
+          "id": "vos.exact-i64",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "i64 超过 2^53 被截断",
+          "expected": "rows=1 {account_id:text:ACC-A,amount:int:9007199254740993,ledger_id:int:9007199254740993,order_code:text:ORD-BIG}",
+          "observed": {
+            "verdict": "通过",
+            "actual": "rows=1 与独立预期逐行一致"
+          },
+          "firstDivergence": null,
+          "owner": "binding：prepared 参数与 i64 编解码"
+        },
+        {
+          "id": "vos.unique-index-point-query",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "唯一索引点查返回错误集合",
+          "expected": "rows=1 {account_id:text:ACC-A,amount:int:9007199254740993,ledger_id:int:9007199254740993,order_code:text:ORD-BIG}",
+          "observed": {
+            "verdict": "通过",
+            "actual": "rows=1 与独立预期逐行一致"
+          },
+          "firstDivergence": null,
+          "owner": "execution/storage：事务原子性、唯一约束与回滚"
+        },
+        {
+          "id": "vos.crash-before-commit",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "未提交事务在崩溃后出现",
+          "expected": "未提交事务随进程死亡消失：ACC-A=900 且无 ORD-PRE",
+          "observed": {
+            "verdict": "通过",
+            "actual": "accounts/ledger 与崩溃前预期一致"
+          },
+          "firstDivergence": null,
+          "owner": "execution/storage：提交后重开与 WAL 恢复"
+        },
+        {
+          "id": "vos.crash-after-committed",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "确认提交后崩溃丢数据",
+          "expected": "确认提交后 SIGKILL：ACC-A=800，Ledger 含 ORD-COM=40",
+          "observed": {
+            "verdict": "通过",
+            "actual": "accounts=2 ledger=5 与独立预期一致"
+          },
+          "firstDivergence": null,
+          "owner": "execution/storage：提交后重开与 WAL 恢复"
+        },
+        {
+          "id": "vos.reopen-index-oracle",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "重开后索引结果漂移",
+          "expected": "rows=1 {account_id:text:ACC-A,amount:int:40,ledger_id:int:4,order_code:text:ORD-COM}",
+          "observed": {
+            "verdict": "通过",
+            "actual": "rows=1 与独立预期逐行一致"
+          },
+          "firstDivergence": null,
+          "owner": "execution/storage：提交后重开与 WAL 恢复"
+        },
+        {
+          "id": "vos.reopen-schema-fingerprint",
+          "lane": "local-file",
+          "conditions": "@yydb/yydb 正式包从 exports 进入；file 存储；单写者；崩溃点用子进程",
+          "seed": "20261121 | Account ACC-A=1000/alpha, ACC-B=500/beta; Ledger 1=ORD-A/100, 2=ORD-B/50",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "重开后 schema/fingerprint 漂移",
+          "expected": "重开后 version=1 fingerprint=6fde74c50b9cb77b",
+          "observed": {
+            "verdict": "通过",
+            "actual": "version=1 fingerprint=6fde74c50b9cb77b documentMatch=true"
+          },
+          "firstDivergence": null,
+          "owner": "execution/storage：提交后重开与 WAL 恢复"
+        }
+      ],
+      "observed": {
+        "verdict": "通过",
+        "firstDivergence": null
+      },
+      "firstDivergence": null
+    },
+    {
+      "id": "YYDB-DDL-02",
+      "applicability": "有数据 DDL 迁移；WASM/OPFS 声明成立时含真实浏览器 lane",
+      "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+      "oracle": {
+        "version": "yydb-admission-oracle/1.0.0",
+        "model": "人工行/索引预期 + 冻结 schema 文档 + 独立 FNV-1a 指纹 + 重开结果"
+      },
+      "lanes": [
+        {
+          "id": "ddl.unpublished-rename",
+          "lane": "local-file",
+          "conditions": "有数据的 file 库；迁移只经 DdlSession 发布",
+          "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "未发布 rename 泄漏到 catalog",
+          "expected": "DdlSession 排队 rename 后不 commit：version/document/rows 均不变",
+          "observed": {
+            "verdict": "通过",
+            "actual": "version=1 未变，rows=2 未变"
+          },
+          "firstDivergence": null,
+          "owner": "execution/catalog：schema 版本发布与文档投影"
+        },
+        {
+          "id": "ddl.publish-rename-field",
+          "lane": "local-file",
+          "conditions": "有数据的 file 库；迁移只经 DdlSession 发布",
+          "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "rename 未发布或文档漂移",
+          "expected": "commit rename label→display_name：version=2 且文档等于冻结文本",
+          "observed": {
+            "verdict": "通过",
+            "actual": "version=2 documentMatch=true"
+          },
+          "firstDivergence": null,
+          "owner": "execution/catalog：schema 版本发布与文档投影"
+        },
+        {
+          "id": "ddl.rename-identity",
+          "lane": "local-file",
+          "conditions": "有数据的 file 库；迁移只经 DdlSession 发布",
+          "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "rename 重写旧行、破坏 identity",
+          "expected": "rows=2 {item_id:int:1,label:text:a,qty:int:3,sku:text:S-1} | {item_id:int:2,label:text:b,qty:int:4,sku:text:S-2}",
+          "observed": {
+            "verdict": "通过",
+            "actual": "rows=2 与独立预期逐行一致"
+          },
+          "firstDivergence": null,
+          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+        },
+        {
+          "id": "ddl.old-prepared-invalidated",
+          "lane": "local-file",
+          "conditions": "有数据的 file 库；迁移只经 DdlSession 发布",
+          "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "旧 prepared 在发布后仍可执行",
+          "expected": "发布后旧 prepared isClosed=true，execute 抛 yydb.statement.closed",
+          "observed": {
+            "verdict": "通过",
+            "actual": "closed=true code=yydb.statement.closed"
+          },
+          "firstDivergence": null,
+          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+        },
+        {
+          "id": "ddl.rename-new-write",
+          "lane": "local-file",
+          "conditions": "有数据的 file 库；迁移只经 DdlSession 发布",
+          "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "新字段写入失败或混合旧键行错误",
+          "expected": "新行使用 display_name；全量结果为 2 旧键行 + 1 新键行",
+          "observed": {
+            "verdict": "通过",
+            "actual": "rows=3 与独立预期一致"
+          },
+          "firstDivergence": null,
+          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+        },
+        {
+          "id": "ddl.reopen-after-publish",
+          "lane": "local-file",
+          "conditions": "有数据的 file 库；迁移只经 DdlSession 发布",
+          "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "发布后重开 schema/identity 漂移",
+          "expected": "发布后重开：version=2、文档不变、3 行 identity 结构不变",
+          "observed": {
+            "verdict": "通过",
+            "actual": "version/document/rows 与发布态一致"
+          },
+          "firstDivergence": null,
+          "owner": "execution/query：rename 后旧键 identity 与旧 prepared 失效"
+        },
+        {
+          "id": "ddl.publish-rename-unique",
+          "lane": "local-file",
+          "conditions": "有数据的 file 库；迁移只经 DdlSession 发布",
+          "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "唯一字段 rename 文档漂移",
+          "expected": "rename sku→code 后 version=2 且文档含 @code",
+          "observed": {
+            "verdict": "通过",
+            "actual": "version=2 documentMatch=true"
+          },
+          "firstDivergence": null,
+          "owner": "execution/catalog：schema 版本发布与文档投影"
+        },
+        {
+          "id": "ddl.unique-index-rebuild",
+          "lane": "local-file",
+          "conditions": "有数据的 file 库；迁移只经 DdlSession 发布",
+          "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "唯一索引未随 rename 重建",
+          "expected": "rename 后唯一约束仍生效：插入重复 code=S-1 以 yydb.unique.violation 拒绝，行数不变",
+          "observed": {
+            "verdict": "行为错误",
+            "actual": "NO ERROR，行数 2→3"
+          },
+          "firstDivergence": "NO ERROR，行数 2→3",
+          "owner": "execution/storage：唯一索引重建"
+        },
+        {
+          "id": "ddl.add-field-over-data",
+          "lane": "local-file",
+          "conditions": "有数据的 file 库；迁移只经 DdlSession 发布",
+          "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "有数据时新增 nullable 字段被拒绝",
+          "expected": "有数据时新增 nullable 字段 note：发布成功，旧行仍可读（2 行）",
+          "observed": {
+            "verdict": "能力缺失",
+            "actual": "rejected code=GenericFailure message={\"code\":\"yydb.unsupported\",\"operation\":\"unsupported\",\"retryable\":false,\"message\":\"unsupported: resolved VOS composite type is not in the execution slice\"}"
+          },
+          "firstDivergence": "rejected code=GenericFailure message={\"code\":\"yydb.unsupported\",\"operation\":\"unsupported\",\"retryable\":false,\"message\":\"unsupported: resolved VOS composite type is not in the execution slice\"}",
+          "owner": "execution：VOS Option 复合类型未进入执行切片"
+        },
+        {
+          "id": "ddl.illegal-type-change",
+          "lane": "local-file",
+          "conditions": "有数据的 file 库；迁移只经 DdlSession 发布",
+          "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "非法类型变更被接受",
+          "expected": "qty i64→utf8 无 rename：拒绝迁移，version/document/rows 全不变",
+          "observed": {
+            "verdict": "行为错误",
+            "actual": "ACCEPTED；version=1→2 docChanged=true rowsChanged=false"
+          },
+          "firstDivergence": "ACCEPTED；version=1→2 docChanged=true rowsChanged=false",
+          "owner": "execution/storage：迁移合法性校验"
+        },
+        {
+          "id": "ddl.wasm-opfs-reload",
+          "lane": "wasm-opfs-browser",
+          "conditions": "真实 Chromium 156 + OPFS；yydb-wasm 持久句柄；两次全新句柄重开",
+          "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "OPFS 重开后 schema/identity 丢失",
+          "expected": "真实 Chromium + OPFS：rename 后关闭并以新句柄重开，schema 显示新字段、旧行保留旧键 identity",
+          "observed": {
+            "verdict": "通过",
+            "actual": "browser=chromium 156.0.8078.4 子项 2/2 通过"
+          },
+          "firstDivergence": null,
+          "owner": "yydb-wasm/OPFS + light-db 浏览器路径"
+        },
+        {
+          "id": "ddl.wasm-opfs-failure",
+          "lane": "wasm-opfs-browser",
+          "conditions": "真实 Chromium 156 + OPFS；yydb-wasm 持久句柄；两次全新句柄重开",
+          "seed": "20261121 | Item 1=label a/sku S-1/qty 3, 2=label b/sku S-2/qty 4",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "非法迁移在浏览器被接受或失败后资源不可用",
+          "expected": "真实 Chromium + OPFS：非法迁移拒绝且 schema 不变；失败后仍可写入，再次重开数据持久",
+          "observed": {
+            "verdict": "行为错误",
+            "actual": "3/3 子项失败：browser.illegal-rejected:ok=true version=3; browser.usable-after-failure:insert=false rows=1; browser.reload-durable:[{\"account_id\":\"A-1\",\"amount\":1,\"label\":\"one\"}]"
+          },
+          "firstDivergence": "3/3 子项失败：browser.illegal-rejected:ok=true version=3; browser.usable-after-failure:insert=false rows=1; browser.reload-durable:[{\"account_id\":\"A-1\",\"amount\":1,\"label\":\"one\"}]",
+          "owner": "yydb-wasm/OPFS + light-db 浏览器路径"
+        }
+      ],
+      "observed": {
+        "verdict": "行为错误",
+        "firstDivergence": "ddl.unique-index-rebuild: NO ERROR，行数 2→3"
+      },
+      "firstDivergence": "ddl.unique-index-rebuild: NO ERROR，行数 2→3"
+    },
+    {
+      "id": "YYDB-REMOTE-03",
+      "applicability": "正式远端 Client（TCP/WS）；认证/KV/schema 与 VOS 数据面分开判定",
+      "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+      "oracle": {
+        "version": "yydb-admission-oracle/1.0.0",
+        "model": "人工行/索引预期 + 冻结 schema 文档 + 独立 FNV-1a 指纹 + 重开结果"
+      },
+      "lanes": [
+        {
+          "id": "remote.install-serve",
+          "lane": "install-artifact",
+          "conditions": "四个本地 tarball 装入全新消费者；从包 exports 解析 CLI，再 yydb serve",
+          "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "tarball 未包含 locales/，安装态 CLI 启动失败",
+          "expected": "安装态 yydb serve 能从包 exports 启动（包内 runtime 文件齐全）",
+          "observed": {
+            "verdict": "行为错误",
+            "actual": "启动失败：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+          },
+          "firstDivergence": "启动失败：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "owner": "packaging/CLI：包 files 与运行时资源"
+        },
+        {
+          "id": "remote.tcp-kv",
+          "lane": "remote-tcp",
+          "conditions": "yydb serve loopback 默认 token；initWire 由 wasm 回退初始化",
+          "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "帧/握手或二进制 KV 损坏",
+          "expected": "TCP 连接成功；二进制 KV 精确往返；缺失键返回 null；serverVersion 非空",
+          "observed": {
+            "verdict": "环境未出证",
+            "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+          },
+          "firstDivergence": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "owner": "protocol.yy/client：帧、握手与传输失败"
+        },
+        {
+          "id": "remote.schema",
+          "lane": "remote-tcp",
+          "conditions": "yydb serve loopback 默认 token；initWire 由 wasm 回退初始化",
+          "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "远端 schema 投影错误",
+          "expected": "远端 ensureSchema + getSchema：version=1 且包含 table Note",
+          "observed": {
+            "verdict": "环境未出证",
+            "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+          },
+          "firstDivergence": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "owner": "execution/storage：远端 KV/schema 数据面"
+        },
+        {
+          "id": "remote.multi-client",
+          "lane": "remote-tcp",
+          "conditions": "yydb serve loopback 默认 token；initWire 由 wasm 回退初始化",
+          "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "连接隔离/关闭互相影响",
+          "expected": "两个客户端互相可见写入；关闭 c2 后 c1 仍可读",
+          "observed": {
+            "verdict": "环境未出证",
+            "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+          },
+          "firstDivergence": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "owner": "client：远端 VOS 能力面"
+        },
+        {
+          "id": "remote.capability-honesty",
+          "lane": "remote-tcp",
+          "conditions": "yydb serve loopback 默认 token；initWire 由 wasm 回退初始化",
+          "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "能力声明与实际行为不一致",
+          "expected": "能力声明与真实行为一致：KV/schema=true，VOS query/prepared/transactions=false",
+          "observed": {
+            "verdict": "环境未出证",
+            "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+          },
+          "firstDivergence": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "owner": "client：远端 VOS 能力面"
+        },
+        {
+          "id": "remote.vos-table",
+          "lane": "remote-tcp",
+          "conditions": "yydb serve loopback 默认 token；initWire 由 wasm 回退初始化",
+          "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "远端 table 数据面缺失",
+          "expected": "远端正式 Client 能执行 client.table(Note)（VOS 数据面）",
+          "observed": {
+            "verdict": "环境未出证",
+            "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+          },
+          "firstDivergence": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "owner": "client：远端 VOS 能力面"
+        },
+        {
+          "id": "remote.vos-prepare",
+          "lane": "remote-tcp",
+          "conditions": "yydb serve loopback 默认 token；initWire 由 wasm 回退初始化",
+          "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "远端 prepare 数据面缺失",
+          "expected": "远端正式 Client 能执行 client.prepare(...)（VOS 数据面）",
+          "observed": {
+            "verdict": "环境未出证",
+            "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+          },
+          "firstDivergence": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "owner": "client：远端 VOS 能力面"
+        },
+        {
+          "id": "remote.vos-transaction",
+          "lane": "remote-tcp",
+          "conditions": "yydb serve loopback 默认 token；initWire 由 wasm 回退初始化",
+          "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "远端 transaction 数据面缺失",
+          "expected": "远端正式 Client 能执行 client.transaction(fn)（VOS 数据面）",
+          "observed": {
+            "verdict": "环境未出证",
+            "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+          },
+          "firstDivergence": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "owner": "client：远端 VOS 能力面"
+        },
+        {
+          "id": "remote.disconnect",
+          "lane": "remote-tcp",
+          "conditions": "yydb serve loopback 默认 token；initWire 由 wasm 回退初始化",
+          "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "断线后操作静默成功",
+          "expected": "服务端被杀后 put 以 yydb.client.transport_failure 显式失败（无静默成功）",
+          "observed": {
+            "verdict": "环境未出证",
+            "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+          },
+          "firstDivergence": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "owner": "protocol.yy/client：帧、握手与传输失败"
+        },
+        {
+          "id": "remote.ws-kv",
+          "lane": "remote-ws",
+          "conditions": "yydb serve 同端口 ws://；initWire 由 wasm 回退初始化",
+          "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "WS 升级或帧错误",
+          "expected": "WS 连接成功且 KV 往返为 ws-value",
+          "observed": {
+            "verdict": "环境未出证",
+            "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+          },
+          "firstDivergence": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "owner": "protocol.yy/client：帧、握手与传输失败"
+        },
+        {
+          "id": "remote.auth-reject",
+          "lane": "remote-tcp+auth",
+          "conditions": "serve 设置 YYDB_AUTH_TOKENS；loopback",
+          "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "无效 token 被接受",
+          "expected": "正确 token 连接成功；错误 token 以 database.auth.token_invalid 在 connect 阶段拒绝",
+          "observed": {
+            "verdict": "环境未出证",
+            "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+          },
+          "firstDivergence": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "owner": "database.server：认证与角色权限"
+        },
+        {
+          "id": "remote.auth-roles",
+          "lane": "remote-tcp+auth",
+          "conditions": "serve 设置 YYDB_AUTH_TOKENS；loopback",
+          "seed": "20261121 | Note(note_id,text); KV lane/tcp/raw, lane/shared, lane/ws",
+          "oracle": {
+            "version": "yydb-admission-oracle/1.0.0",
+            "source": "lib/oracle.mjs 人工冻结值 + 独立 FNV-1a 重算 + 重开结果"
+          },
+          "fault": "角色越权发布 schema",
+          "expected": "Writer 角色：KV 可用；ensureSchema 以 database.auth.insufficient_permission 拒绝",
+          "observed": {
+            "verdict": "环境未出证",
+            "actual": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+          },
+          "firstDivergence": "被 remote.install-serve 阻断：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n",
+          "owner": "database.server：认证与角色权限"
+        }
+      ],
+      "notes": "安装态 tarball 缺 locales/ 使 CLI 无法启动（remote.install-serve 行为错误），其余 11 条被阻断为环境未出证；同一用例在 --source（工作区 dist）已证明 remote.vos-table/prepare/transaction 均 yydb.unsupported（能力缺失）。修复 package files 后须以安装态复跑并更新冻结观测。",
+      "observed": {
+        "verdict": "行为错误",
+        "firstDivergence": "remote.install-serve: 启动失败：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+      },
+      "firstDivergence": "remote.install-serve: 启动失败：none serve exited 1: syncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: '<tmp>/consumer'\r\n}\r\n\r\nNode.js v24.18.0\r\n"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>YYDB DDL OPFS lane</title></head>
+<body>
+<div id="status">running</div>
+<script type="module">
+    const worker = new Worker('/fixture/worker.js', { type: 'module' });
+    worker.onmessage = (event) => {
+        window.__yydbDdlResult = event.data;
+        document.getElementById('status').textContent = event.data.ok ? 'done' : 'failed';
+    };
+    worker.onerror = (event) => {
+        window.__yydbDdlResult = { ok: false, fatal: String(event.message) };
+        document.getElementById('status').textContent = 'worker error';
+    };
+    worker.postMessage('run');
+</script>
+</body>
+</html>

@@ -11,6 +11,7 @@
         "fmt:check": "node scripts/format.mjs --check",
         "regenerate": "$env:REGENERATE_TESTS=1; cargo test --manifest-path projects/yydb.rs/Cargo.toml --release --all-features",
         "test": "cargo test --manifest-path projects/yydb.rs/Cargo.toml --release --workspace",
+        "test:admission": "node harness/cases/run-business-admission.mjs",
         "test:py": "python -m unittest discover -s projects/yydb.py/packages/yydb/tests",
         "check:py": "cargo +nightly check --manifest-path projects/yydb.rs/Cargo.toml -p yydb-pyo3",
         "p": "cargo workspace publish --resume",
