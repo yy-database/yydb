@@ -75,6 +75,30 @@ export interface YydbListener {
 }
 
 /**
+ * Minimal execution surface a {@link TableQuery} composes against.
+ *
+ * Both the embedded {@link Database} and the remote `YydbClient` implement it,
+ * so a table builder owns no traversal logic of its own: it only spells the
+ * canonical VOS pipeline and delegates parsing/lowering/execution.
+ */
+export interface QueryExecutor {
+    /** Execute a VOS read pipeline and return typed rows. */
+    query<T = Record<string, unknown>>(source: string): Promise<T[]>;
+    /** Execute a VOS write program with optional named parameters. */
+    execute(source: string, params?: Record<string, unknown>): Promise<void>;
+    /** Prepare a VOS read pipeline into a reusable plan. */
+    prepare(source: string): Promise<PreparedQuery>;
+}
+
+/** Reusable plan handle returned by {@link QueryExecutor.prepare}. */
+export interface PreparedQuery {
+    /** Execute the plan with optional named parameter bindings. */
+    execute<T = Record<string, unknown>>(params?: Record<string, unknown>): Promise<T[]>;
+    /** Release the plan handle. */
+    close(): void;
+}
+
+/**
  * Immutable VOS pipeline builder over one table descriptor.
  *
  * `filter` and `map` embed caller-written VOS expression text verbatim — the
@@ -89,11 +113,11 @@ export class TableQuery<T extends TableDescriptor> {
     private constructor(
         private readonly descriptor: T,
         private readonly steps: readonly string[],
-        private readonly db: Database,
+        private readonly db: QueryExecutor,
     ) {}
 
     /** @internal Factory used by {@link Yydb.table}. */
-    static create<T extends TableDescriptor>(descriptor: T, db: Database): TableQuery<T> {
+    static create<T extends TableDescriptor>(descriptor: T, db: QueryExecutor): TableQuery<T> {
         return new TableQuery(descriptor, [], db);
     }
 
@@ -242,9 +266,10 @@ export class DdlSession {
 
     /**
      * Queue a field rename: `type.fromField` becomes `toField`. The native
-     * rename map preserves record identity; already-stored records keep their
-     * original keys on read-back, so the target schema should be published
-     * together with this rename at {@link commit}.
+     * rename map preserves record identity: already-stored records keep their
+     * values and primary key, and are rewritten under the new field name when
+     * the target schema is published at {@link commit}. The old field name is
+     * not retained as a readable alias.
      */
     renameField(type: string, fromField: string, toField: string): this {
         this.assertUsable('renameField');
@@ -667,7 +692,7 @@ const DatabaseErrorShape = {
     },
 };
 
-async function executeRead<T>(db: Database, source: string, params?: Record<string, unknown>): Promise<T[]> {
+async function executeRead<T>(db: QueryExecutor, source: string, params?: Record<string, unknown>): Promise<T[]> {
     if (params && Object.keys(params).length > 0) {
         const statement = await db.prepare(source);
         try {

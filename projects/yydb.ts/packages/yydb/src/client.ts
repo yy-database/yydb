@@ -4,22 +4,25 @@
  * `YydbClient` owns a connection to an existing `yydb serve` endpoint and
  * projects the same VOS data-author surface as {@link Yydb}. It never starts,
  * repairs or manages a server, and the client path initialises no local
- * engine: every call delegates to the maintained YY wire protocol primitives
- * in `@yydb/yydb-client` (Hello → Authenticate → frames).
+ * engine.
  *
- * Surface honesty: the wire currently exposes KV, schema and micro frames.
- * The VOS query terminals (`table` / `prepare` / `transaction`) have no
- * client-side wire primitive yet — the server answers Prepare/ExecutePrepared
- * (frame codes 21–24) but neither the wire client nor the N-API `Client`
- * speaks them — so those methods fail with `yydb.unsupported` and
- * {@link YydbClient.capabilities} reports them as unavailable instead of
- * faking them in TypeScript.
+ * Two transports share the configured address:
+ *
+ * - KV, schema and micro frames run on the maintained YY wire primitives in
+ *   `@yydb/yydb-client` (Hello → Authenticate → frames).
+ * - The VOS data plane (`table` / `prepare` / `transaction`) runs on the
+ *   N-API `Client`, which delegates every frame to Boost `database.client`
+ *   (`Prepare` / `ExecutePrepared` / `Txn*`). This module only builds the
+ *   canonical VOS sources and decodes rows — it never parses or executes VOS
+ *   itself.
  */
 
 import { emitSource, type EmittableItem, type TableDescriptor } from '@voml/vos';
 import { connect as connectWire, type Client as WireClient } from '@yydb/yydb-client/node';
+import { decodeRows, encodeParams } from './api/database.js';
+import { loadNative, type NativeClient } from './native/binding.js';
 import { DatabaseError } from './shared/envelope.js';
-import type { TableQuery } from './yydb.js';
+import { TableQuery, type PreparedQuery, type QueryExecutor } from './yydb.js';
 
 /** Lifecycle state of a {@link YydbClient}. Terminal states never revive. */
 export type YydbClientState = 'new' | 'connecting' | 'ready' | 'closing' | 'closed' | 'failed';
@@ -73,12 +76,88 @@ export interface YydbClientCapabilities {
     readonly kv: { readonly get: boolean; readonly put: boolean };
     readonly schema: { readonly ensure: boolean; readonly get: boolean; readonly migrate: boolean };
     readonly micro: { readonly register: boolean; readonly scalarCall: boolean };
-    readonly query: false;
-    readonly prepared: false;
-    readonly transactions: false;
+    readonly query: boolean;
+    readonly prepared: boolean;
+    readonly transactions: boolean;
     readonly tls: false;
     readonly pool: false;
     readonly maxFrameBodyBytes: number;
+}
+
+/**
+ * Reusable remote plan handle.
+ *
+ * Only the server-assigned `statementId` crosses back from `Prepare`; the
+ * lowered plan stays on the remote connection. Executing it on a different
+ * `YydbClient` (or after the session closed) fails on the server instead of
+ * rebinding silently.
+ */
+export class RemoteStatement implements PreparedQuery {
+    private closed = false;
+
+    /** @internal Created by {@link YydbClient.prepare}. */
+    constructor(
+        private readonly handle: NativeClient,
+        readonly statementId: string,
+    ) {}
+
+    /** Whether this JS-side handle has been closed. */
+    get isClosed(): boolean {
+        return this.closed;
+    }
+
+    /** Execute the remote plan with optional named parameter bindings. */
+    async execute<T = Record<string, unknown>>(params?: Record<string, unknown>): Promise<T[]> {
+        if (this.closed) {
+            throw new DatabaseError('yydb.statement.closed', 'statement has been closed', {
+                phase: 'execute',
+                execution: 'not-sent',
+            });
+        }
+        return guardWire(async () => decodeRows<T>(this.handle.executePrepared(this.statementId, encodeParams(params))));
+    }
+
+    /** Release this JS-side handle. The plan itself is released when the session closes. */
+    close(): void {
+        this.closed = true;
+    }
+}
+
+/**
+ * Transaction-scoped VOS surface passed to {@link YydbClient.transaction}.
+ *
+ * `YydbClient.transaction` returns a handle with the same VOS data-author methods
+ * as a connected client. KV frames stay on the wire session, so they are not
+ * part of this remote transaction.
+ */
+export class RemoteTransaction implements QueryExecutor {
+    /** @internal Created by {@link YydbClient.transaction}. */
+    constructor(private readonly client: YydbClient) {}
+
+    /** Execute a VOS read pipeline inside the transaction. */
+    async query<T = Record<string, unknown>>(source: string): Promise<T[]> {
+        return this.client.query<T>(source);
+    }
+
+    /** Prepare a VOS read pipeline inside the transaction. */
+    async prepare(source: string): Promise<RemoteStatement> {
+        return this.client.prepare(source);
+    }
+
+    /** Execute a VOS write program inside the transaction. */
+    async execute(source: string, params?: Record<string, unknown>): Promise<void> {
+        const statement = await this.client.prepare(source);
+        try {
+            await statement.execute(params);
+        } finally {
+            statement.close();
+        }
+    }
+
+    /** Query builder bound to the transaction. */
+    table<T extends TableDescriptor>(descriptor: T): TableQuery<T> {
+        return this.client.table(descriptor);
+    }
 }
 
 /**
@@ -92,10 +171,11 @@ export interface YydbClientCapabilities {
  * await client.close();
  * ```
  */
-export class YydbClient {
+export class YydbClient implements QueryExecutor {
     private state: YydbClientState = 'new';
     private connecting: Promise<void> | null = null;
     private wire: WireClient | null = null;
+    private vos: NativeClient | null = null;
     private cachedVersion: string | null = null;
     private readonly target: string;
     private readonly token: string | undefined;
@@ -254,9 +334,11 @@ export class YydbClient {
     }
 
     /**
-     * Query builder over a VOS descriptor. The wire client has no
-     * Prepare/ExecutePrepared frames yet, so this fails with
-     * `yydb.unsupported`; the descriptor shape is still validated here.
+     * Query builder over a VOS descriptor.
+     *
+     * The builder only spells the canonical pipeline; parsing, lowering and
+     * execution stay on the serve endpoint through `Prepare` /
+     * `ExecutePrepared`.
      */
     table<T extends TableDescriptor>(descriptor: T): TableQuery<T> {
         this.requireReady('table');
@@ -266,31 +348,76 @@ export class YydbClient {
                 execution: 'not-sent',
             });
         }
-        throw remoteVosGap('table()');
+        return TableQuery.create(descriptor, this);
     }
 
-    /** Prepare a VOS pipeline remotely — refused until the wire exposes query frames (codes 21–24). */
-    async prepare(source: string): Promise<never> {
-        this.requireReady('prepare');
+    /** Prepare a VOS read pipeline remotely; the plan stays on the serve endpoint. */
+    async prepare(source: string): Promise<RemoteStatement> {
         if (typeof source !== 'string' || !source.trim()) {
             throw new DatabaseError('yydb.configuration.invalid', 'prepare() requires VOS source text', {
                 phase: 'configuration',
                 execution: 'not-sent',
             });
         }
-        throw remoteVosGap('prepare()');
+        const handle = this.vosHandle('prepare');
+        return guardWire(async () => new RemoteStatement(handle, handle.prepare(source)));
     }
 
-    /** Run a transaction remotely — refused; the wire has no transaction frames. */
-    async transaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
-        this.requireReady('transaction');
+    /** Execute a VOS read pipeline through one remote prepare + execute round trip. */
+    async query<T = Record<string, unknown>>(source: string, params?: Record<string, unknown>): Promise<T[]> {
+        const statement = await this.prepare(source);
+        try {
+            return await statement.execute<T>(params);
+        } finally {
+            statement.close();
+        }
+    }
+
+    /** Execute a VOS write program remotely (prepare + executePrepared on the server). */
+    async execute(source: string, params?: Record<string, unknown>): Promise<void> {
+        const statement = await this.prepare(source);
+        try {
+            await statement.execute(params);
+        } finally {
+            statement.close();
+        }
+    }
+
+    /**
+     * Run `fn` inside one remote transaction. The boundary frames are
+     * `TxnBegin` / `TxnCommit` / `TxnRollback` on the same VOS connection the
+     * callback's handle uses. A commit whose reply was lost reports
+     * `execution: 'unknown'`.
+     */
+    async transaction<T>(fn: (tx: RemoteTransaction) => Promise<T>): Promise<T> {
         if (typeof fn !== 'function') {
             throw new DatabaseError('yydb.configuration.invalid', 'transaction() requires a callback', {
                 phase: 'configuration',
                 execution: 'not-sent',
             });
         }
-        throw remoteVosGap('transaction()');
+        const handle = this.vosHandle('transaction');
+        try {
+            handle.begin();
+        } catch (cause) {
+            throw DatabaseError.from(cause, { phase: 'execute', execution: 'replied' });
+        }
+        try {
+            const result = await fn(new RemoteTransaction(this));
+            try {
+                handle.commit();
+            } catch (cause) {
+                throw DatabaseError.from(cause, { phase: 'commit', execution: 'unknown' });
+            }
+            return result;
+        } catch (cause) {
+            try {
+                handle.rollback();
+            } catch {
+                // a failed rollback must not mask the caller's original error
+            }
+            throw cause;
+        }
     }
 
     /** Stable capability structure for this remote deployment. */
@@ -303,9 +430,9 @@ export class YydbClient {
             kv: { get: true, put: true },
             schema: { ensure: true, get: true, migrate: false },
             micro: { register: true, scalarCall: true },
-            query: false,
-            prepared: false,
-            transactions: false,
+            query: true,
+            prepared: true,
+            transactions: true,
             tls: false,
             pool: false,
             maxFrameBodyBytes: 16 * 1024 * 1024,
@@ -335,6 +462,8 @@ export class YydbClient {
             }
             this.wire?.close();
             this.wire = null;
+            this.vos?.close();
+            this.vos = null;
             this.state = 'closed';
         } catch (cause) {
             this.state = 'failed';
@@ -357,14 +486,31 @@ export class YydbClient {
         }
         return this.wire;
     }
-}
 
-function remoteVosGap(method: string): DatabaseError {
-    return new DatabaseError(
-        'yydb.unsupported',
-        `\`${method}\` over the wire needs the Prepare/ExecutePrepared frames (codes 21–24) which the YY wire client and the N-API remote handle do not expose yet`,
-        { phase: 'execute', execution: 'not-sent' },
-    );
+    /**
+     * Lazily open the native VOS session on the same address.
+     *
+     * Only `table` / `prepare` / `transaction` need it; clients that stay on
+     * KV/schema never pay for a second connection. The native side is Boost
+     * `database.client`, so auth is replayed with the configured bearer token.
+     */
+    private vosHandle(operation: string): NativeClient {
+        this.requireReady(operation);
+        if (this.vos) {
+            return this.vos;
+        }
+        let handle: NativeClient;
+        try {
+            handle = loadNative().Client.connect(this.target);
+            if (this.token) {
+                handle.authenticate(this.token);
+            }
+        } catch (cause) {
+            throw DatabaseError.from(cause, { phase: 'connect', execution: 'not-sent' });
+        }
+        this.vos = handle;
+        return handle;
+    }
 }
 
 async function guardWire<T>(op: () => Promise<T>): Promise<T> {

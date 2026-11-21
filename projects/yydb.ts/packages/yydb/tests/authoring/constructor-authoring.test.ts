@@ -218,7 +218,8 @@ test('the DDL session queues renames, commits through the native migration and i
         const fresh = rows.find((row) => (row as { user_id: number }).user_id === 4)!;
         assert.deepEqual(Object.keys(fresh).sort(), ['display_name', 'user_id']);
         const legacy = rows.find((row) => (row as { user_id: number }).user_id === 1)!;
-        assert.equal('user_name' in legacy, true, 'the rename preserves record identity without rewriting stored keys');
+        assert.deepEqual(Object.keys(legacy).sort(), ['display_name', 'user_id']);
+        assert.equal('user_name' in legacy, false, 'stored rows are rewritten under the new field name; the old name is not kept');
     });
 });
 
@@ -294,7 +295,7 @@ test('YydbClient without an address refuses to connect and pre-connect calls fai
     const gap = await rejection(() => client.prepare('User.all().collect()'));
     assert.equal(gap.code, 'yydb.state.invalid');
     assert.equal(client.capabilities().deployment, 'remote');
-    assert.equal(client.capabilities().query, false);
+    assert.equal(client.capabilities().query, true);
 });
 
 // ─── Live `yydb serve` loopback ────────────────────────────────────────────
@@ -346,7 +347,7 @@ function stopServe(child: ChildProcess): Promise<void> {
 
 const serveAvailable = existsSync(CLI_PATH);
 
-test('YydbClient drives a live serve over TCP: auth, KV, schema, and honest VOS gaps', { skip: serveAvailable ? false : `missing ${CLI_PATH}` }, async () => {
+test('YydbClient drives a live serve over TCP: auth, KV, schema, and the VOS data plane', { skip: serveAvailable ? false : `missing ${CLI_PATH}` }, async () => {
     const directory = mkdtempSync(join(tmpdir(), 'yydb-client-loop-'));
     const port = await freePort();
     const child = await startServe(port, join(directory, 'loop.yydb'));
@@ -366,12 +367,18 @@ test('YydbClient drives a live serve over TCP: auth, KV, schema, and honest VOS 
         const schema = await client.getSchema();
         assert.match(schema!.document, /table Note \{/);
 
-        const tableGap = await rejection(() => Promise.resolve(client.table(Note)));
-        assert.equal(tableGap.code, 'yydb.unsupported');
-        const prepareGap = await rejection(() => client.prepare('Note.all().collect()'));
-        assert.equal(prepareGap.code, 'yydb.unsupported');
-        const txGap = await rejection(() => client.transaction(async () => 1));
-        assert.equal(txGap.code, 'yydb.unsupported');
+        const rowsBefore = await client.table(Note).collect();
+        assert.deepEqual(rowsBefore, []);
+        const statement = await client.prepare('Note.all().collect()');
+        assert.deepEqual(await statement.execute(), []);
+        statement.close();
+        const committed = await client.transaction(async (tx) => {
+            await tx.execute('Note::insert({ note_id: 1, text: "remote" })');
+            return 1;
+        });
+        assert.equal(committed, 1);
+        const rowsAfter = (await client.table(Note).collect()) as { note_id: number; text: string }[];
+        assert.deepEqual(rowsAfter, [{ note_id: 1, text: 'remote' }]);
 
         await client.close();
         await client.close();

@@ -11,6 +11,8 @@ export {
 } from './yydb.js';
 export {
     YydbClient,
+    RemoteStatement,
+    RemoteTransaction,
     type TcpEndpoint,
     type YydbAuth,
     type YydbClientAddress,

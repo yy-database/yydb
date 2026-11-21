@@ -166,7 +166,7 @@ function encodeParamValue(value: unknown): string {
     throw new YydbError('yydb.query.bind', `parameter of type \`${typeof value}\` cannot cross the wire`);
 }
 
-function encodeParams(params: Record<string, unknown> | null | undefined): string | null {
+export function encodeParams(params: Record<string, unknown> | null | undefined): string | null {
     if (params === undefined || params === null) {
         return null;
     }
@@ -189,7 +189,7 @@ function decodeRowValue(value: unknown): unknown {
     return value;
 }
 
-function decodeRows<T>(rowsJson: string): T[] {
+export function decodeRows<T>(rowsJson: string): T[] {
     const rows = JSON.parse(rowsJson) as Record<string, unknown>[];
     for (const row of rows) {
         for (const key of Object.keys(row)) {

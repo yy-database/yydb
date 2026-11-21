@@ -111,6 +111,18 @@ export interface NativeClient {
     ensureSchema(document: string): void;
     get(key: string): Uint8Array | null;
     put(key: string, value: Uint8Array): void;
+    /** Attach a session with a bootstrap bearer token; the client replays it on reconnect. */
+    authenticate(token: string): void;
+    /** Compile a VOS source into a reusable remote plan; returns the server statement id. */
+    prepare(source: string): string;
+    /** Execute a remote prepared statement; `paramsJson` is `{ name: value }` or `null`; returns JSON rows. */
+    executePrepared(statementId: string, paramsJson?: string | null): string;
+    /** Begin an explicit transaction on the remote connection. */
+    begin(): void;
+    /** Commit the explicit remote transaction. */
+    commit(): void;
+    /** Roll the explicit remote transaction back. */
+    rollback(): void;
     registerMicro(
         name: string,
         version: number,

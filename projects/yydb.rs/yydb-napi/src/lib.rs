@@ -55,6 +55,21 @@ thread_local! {
         const { std::cell::RefCell::new(BTreeMap::new()) };
 }
 
+/// Encode query rows as a JSON array of column-keyed objects.
+fn encode_rows(rows: Vec<BTreeMap<String, yydb::types::Value>>) -> Result<String> {
+    let mapped: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|row| {
+            let mut map = serde_json::Map::new();
+            for (k, v) in row {
+                map.insert(k, value_to_json(v));
+            }
+            serde_json::Value::Object(map)
+        })
+        .collect();
+    serde_json::to_string(&mapped).map_err(|e| napi::Error::from_reason(format!("encode rows: {e}")))
+}
+
 fn register_stmt(stmt: yydb::query::local::PreparedStatement) -> String {
     let id = stmt.statement_id.clone();
     STMT_REG.with(|r| {
@@ -442,17 +457,7 @@ impl Database {
     #[napi]
     pub fn query_vos(&self, source: String) -> Result<String> {
         let rows = self.handle()?.query_vos(&source).map_err(reason)?;
-        let mapped: Vec<serde_json::Value> = rows
-            .into_iter()
-            .map(|row| {
-                let mut map = serde_json::Map::new();
-                for (k, v) in row {
-                    map.insert(k, value_to_json(v));
-                }
-                serde_json::Value::Object(map)
-            })
-            .collect();
-        serde_json::to_string(&mapped).map_err(|e| napi::Error::from_reason(format!("encode rows: {e}")))
+        encode_rows(rows)
     }
 
     /// Execute a VOS write program (INSERT / schema macros).
@@ -508,17 +513,7 @@ impl Database {
             _ => BTreeMap::new(),
         };
         let rows = with_stmt(&statement.statement_id, |stmt| self.handle()?.query_prepared(stmt, &named).map_err(reason))?;
-        let mapped: Vec<serde_json::Value> = rows
-            .into_iter()
-            .map(|row| {
-                let mut map = serde_json::Map::new();
-                for (k, v) in row {
-                    map.insert(k, value_to_json(v));
-                }
-                serde_json::Value::Object(map)
-            })
-            .collect();
-        serde_json::to_string(&mapped).map_err(|e| napi::Error::from_reason(format!("encode rows: {e}")))
+        encode_rows(rows)
     }
 
     /// Publish a new schema version with an optional rename map.
@@ -780,6 +775,76 @@ impl Client {
     #[napi]
     pub fn put(&self, key: String, value: Buffer) -> Result<()> {
         self.client.put(&key, value.as_ref()).map_err(reason)
+    }
+
+    /// Attach a session to this connection with a bootstrap bearer token.
+    ///
+    /// The token is remembered by the Rust client so a reconnect can replay
+    /// the same `Authenticate` frame.
+    #[napi]
+    pub fn authenticate(&self, token: String) -> Result<()> {
+        if self.closed {
+            return Err(napi::Error::from_reason("client is closed"));
+        }
+        self.client.authenticate(&token).map_err(reason)
+    }
+
+    /// Compile a VOS source into a reusable server-side plan.
+    ///
+    /// Returns the server-assigned `statement_id`; the plan lives on the
+    /// remote connection, so it must be executed on the same `Client` that
+    /// prepared it.
+    #[napi]
+    pub fn prepare(&self, source: String) -> Result<String> {
+        if self.closed {
+            return Err(napi::Error::from_reason("client is closed"));
+        }
+        self.client.prepare(&source).map_err(reason)
+    }
+
+    /// Execute a previously prepared remote statement with named parameters.
+    ///
+    /// `params_json` is `{ "paramName": <value>, ... }` or `null` when the
+    /// program takes no parameters. Returns the resulting rows as JSON,
+    /// encoded exactly like [`Database::query_vos`].
+    #[napi]
+    pub fn execute_prepared(&self, statement_id: String, params_json: Option<String>) -> Result<String> {
+        if self.closed {
+            return Err(napi::Error::from_reason("client is closed"));
+        }
+        let named = match params_json {
+            Some(json) if !json.trim().is_empty() && json.trim() != "null" => parse_params_json(&json)?,
+            _ => BTreeMap::new(),
+        };
+        let rows = self.client.execute_prepared(&statement_id, &named).map_err(reason)?;
+        encode_rows(rows)
+    }
+
+    /// Begin an explicit transaction on the remote connection.
+    #[napi]
+    pub fn begin(&self) -> Result<()> {
+        if self.closed {
+            return Err(napi::Error::from_reason("client is closed"));
+        }
+        self.client.begin().map_err(reason)
+    }
+
+    /// Commit the explicit remote transaction.
+    #[napi]
+    pub fn commit(&self) -> Result<()> {
+        if self.closed {
+            return Err(napi::Error::from_reason("client is closed"));
+        }
+        self.client.commit().map_err(reason)
+    }
+
+    /// Roll the explicit remote transaction back.
+    #[napi]
+    pub fn rollback(&self) -> Result<()> {
+        if self.closed {
+            return Err(napi::Error::from_reason("client is closed"));
+        }
+        self.client.rollback().map_err(reason)
     }
 
     /// Remote client does not expose record count; use info() for diagnostics.
