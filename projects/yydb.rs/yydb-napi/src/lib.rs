@@ -1101,7 +1101,18 @@ fn json_to_value(json: serde_json::Value) -> Result<yydb::types::Value> {
             }
         }
         serde_json::Value::String(s) => Ok(yydb::types::Value::Text(s)),
-        other => Err(napi::Error::from_reason(format!("unsupported scalar value: {other:?}"))),
+        // 具名 `structure` 成员与 `unite` 载荷在宿主侧是对象，`[T]` 与联合判别值是数组；
+        // 递归投影后才可能被写入边界的目录校验接受。
+        serde_json::Value::Array(items) => {
+            Ok(yydb::types::Value::List(items.into_iter().map(json_to_value).collect::<Result<Vec<_>>>()?))
+        }
+        serde_json::Value::Object(map) => {
+            let mut row = std::collections::BTreeMap::new();
+            for (key, item) in map {
+                row.insert(key, json_to_value(item)?);
+            }
+            Ok(yydb::types::Value::Row(row))
+        }
     }
 }
 
@@ -1118,6 +1129,10 @@ fn value_to_json(value: yydb::types::Value) -> serde_json::Value {
             serde_json::Number::from_f64(f).map(serde_json::Value::Number).unwrap_or(serde_json::Value::Null)
         }
         yydb::types::Value::Text(s) => serde_json::Value::String(s),
+        yydb::types::Value::List(items) => serde_json::Value::Array(items.into_iter().map(value_to_json).collect()),
+        yydb::types::Value::Row(row) => {
+            serde_json::Value::Object(row.into_iter().map(|(key, item)| (key, value_to_json(item))).collect())
+        }
         other => serde_json::Value::String(format!("{other:?}")),
     }
 }
