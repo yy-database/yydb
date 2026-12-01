@@ -35,6 +35,7 @@ fn yydb_orphan_reclaim_safe() {
     let conn = Connection::open(dir.yydb()).expect("open yydb");
     let live = conn.put_chunk(ObjectKind::Blob, b"live").expect("store live");
     let orphan = conn.put_chunk(ObjectKind::Blob, b"orphan").expect("store orphan");
+    conn.release_chunk(&orphan).expect("abandon orphan");
     let mut batch = Batch::new();
     batch.attach_object(&live, "pages/live");
     batch.commit(&conn).expect("commit live attachment");
@@ -58,6 +59,7 @@ fn yydb_orphan_reclaim_skips_referenced() {
     let conn = Connection::open(dir.yydb()).expect("open yydb");
     let live = conn.put_chunk(ObjectKind::Blob, b"live").expect("store live");
     let orphan = conn.put_chunk(ObjectKind::Blob, b"orphan").expect("store orphan");
+    conn.release_chunk(&orphan).expect("abandon orphan");
     let mut batch = Batch::new();
     batch.attach_object(&live, "pages/live");
     batch.commit(&conn).expect("commit live attachment");
@@ -80,7 +82,8 @@ fn yydb_orphan_reclaim_skips_pinned() {
     assert_eq!(first.reclaimed_objects, 0, "pinned objects must not be reclaimed");
     assert_eq!(&conn.get_object(&pinned).expect("pinned object readable")[..], b"pinned");
 
-    conn.evict_object(&pinned).expect("unpin object");
+    conn.evict_object(&pinned).expect("evict object from hot tier");
+    conn.release_chunk(&pinned).expect("abandon staged object");
     let second = conn.reclaim_orphans(std::slice::from_ref(&pinned)).expect("reclaim unpinned");
     assert_eq!(second.reclaimed_objects, 1);
     assert!(conn.get_object(&pinned).is_err());
@@ -94,6 +97,7 @@ fn yydb_orphan_reclaim_idempotent() {
     {
         let conn = Connection::open_yydx(&path).expect("open yydx");
         let orphan = conn.put_chunk(ObjectKind::Blob, b"orphan").expect("store orphan");
+        conn.release_chunk(&orphan).expect("abandon orphan");
         let first = conn.reclaim_orphans(std::slice::from_ref(&orphan)).expect("first reclaim");
         let second = conn.reclaim_orphans(std::slice::from_ref(&orphan)).expect("second reclaim");
         assert_eq!(first.reclaimed_objects, 1);
@@ -116,6 +120,8 @@ fn yydb_orphan_doctor_count() {
     batch.commit(&conn).expect("commit live attachment");
     let first = conn.put_chunk(ObjectKind::Blob, b"orphan-one").expect("store orphan one");
     let second = conn.put_chunk(ObjectKind::Blob, b"orphan-two").expect("store orphan two");
+    conn.release_chunk(&first).expect("abandon orphan one");
+    conn.release_chunk(&second).expect("abandon orphan two");
 
     let candidates = conn.scan_orphans("").expect("scan orphans");
     assert_eq!(candidates.len(), 2, "doctor must count exactly the unreferenced objects");

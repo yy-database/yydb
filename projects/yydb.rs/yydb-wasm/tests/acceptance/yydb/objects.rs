@@ -14,6 +14,7 @@ fn yydb_object_batch_attach() {
     batch.commit(&conn).expect("commit live attachment");
 
     let orphan = conn.put_chunk(ObjectKind::Blob, b"orphan-payload").expect("store orphan object");
+    conn.release_chunk(&orphan).expect("abandon orphan object");
     let mut dropped = Batch::new();
     dropped.attach_object(&orphan, "pages/draft");
     drop(dropped);

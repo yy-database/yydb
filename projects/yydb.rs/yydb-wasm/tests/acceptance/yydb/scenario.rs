@@ -119,6 +119,8 @@ fn yydb_scenario_yydx_compact_backup() {
         attachment.commit(&conn).expect("commit live attachment");
         let first_orphan = conn.put_chunk(ObjectKind::Blob, b"orphan-one").expect("store orphan one");
         let second_orphan = conn.put_chunk(ObjectKind::Blob, b"orphan-two").expect("store orphan two");
+        conn.release_chunk(&first_orphan).expect("abandon orphan one");
+        conn.release_chunk(&second_orphan).expect("abandon orphan two");
 
         let report = conn.compact_yydx().expect("compact yydx");
         assert!(report.checkpointed, "compaction must fold the journal into the main file");

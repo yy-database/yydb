@@ -2,8 +2,10 @@
 //! Role → Permission mappings for wire frames.
 
 use database_execution::engine::Connection;
-use database_protocol_yy::{Frame, MessageType, encode_execute_prepared, encode_kv_get, encode_kv_put, encode_prepare, encode_schema_ensure};
-use database_server::yydb::{Principal, PrincipalKind, Role, Session, SessionState, dispatch};
+use database_protocol_yy::{
+    Frame, MessageType, encode_execute_prepared, encode_kv_get, encode_kv_put, encode_prepare, encode_schema_ensure,
+};
+use database_server::yydb::{Principal, PrincipalKind, Role, Session, SessionState, dispatch, session::EngineSession};
 
 /// A VOS schema document that yy-db accepts.
 const VALID_SCHEMA: &str = "table User { @@id: i64, name: utf8, active: bool }";
@@ -42,28 +44,28 @@ fn is_ok(frame: &Frame) -> bool {
 
 #[test]
 fn reader_kv_put_is_denied() {
-    let conn = Connection::open_in_memory().unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
     let state = state_with_principal(1, named_principal("reader", vec![Role::Reader]));
     let req = Frame::new(MessageType::KvPut, 42, encode_kv_put("k", b"v"));
-    let resp = dispatch(&conn, &state, &req);
+    let resp = dispatch(&session, &state, &req);
     assert!(is_permission_error(&resp), "Reader KvPut must be denied, got {:?}", resp.msg_type);
 }
 
 #[test]
 fn reader_kv_get_is_allowed() {
-    let conn = Connection::open_in_memory().unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
     let state = state_with_principal(2, named_principal("reader", vec![Role::Reader]));
     let req = Frame::new(MessageType::KvGet, 42, encode_kv_get("k"));
-    let resp = dispatch(&conn, &state, &req);
+    let resp = dispatch(&session, &state, &req);
     assert!(is_ok(&resp), "Reader KvGet must be allowed, got {:?}", resp.msg_type);
 }
 
 #[test]
 fn reader_schema_ensure_is_denied() {
-    let conn = Connection::open_in_memory().unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
     let state = state_with_principal(3, named_principal("reader", vec![Role::Reader]));
     let req = Frame::new(MessageType::SchemaEnsure, 42, encode_schema_ensure(1, VALID_SCHEMA));
-    let resp = dispatch(&conn, &state, &req);
+    let resp = dispatch(&session, &state, &req);
     assert!(is_permission_error(&resp), "Reader SchemaEnsure must be denied, got {:?}", resp.msg_type);
 }
 
@@ -71,28 +73,28 @@ fn reader_schema_ensure_is_denied() {
 
 #[test]
 fn writer_kv_put_is_allowed() {
-    let conn = Connection::open_in_memory().unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
     let state = state_with_principal(4, named_principal("writer", vec![Role::Writer]));
     let req = Frame::new(MessageType::KvPut, 42, encode_kv_put("k", b"v"));
-    let resp = dispatch(&conn, &state, &req);
+    let resp = dispatch(&session, &state, &req);
     assert!(is_ok(&resp), "Writer KvPut must be allowed, got {:?}", resp.msg_type);
 }
 
 #[test]
 fn writer_kv_get_is_allowed() {
-    let conn = Connection::open_in_memory().unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
     let state = state_with_principal(5, named_principal("writer", vec![Role::Writer]));
     let req = Frame::new(MessageType::KvGet, 42, encode_kv_get("k"));
-    let resp = dispatch(&conn, &state, &req);
+    let resp = dispatch(&session, &state, &req);
     assert!(is_ok(&resp), "Writer KvGet must be allowed, got {:?}", resp.msg_type);
 }
 
 #[test]
 fn writer_schema_ensure_is_denied() {
-    let conn = Connection::open_in_memory().unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
     let state = state_with_principal(6, named_principal("writer", vec![Role::Writer]));
     let req = Frame::new(MessageType::SchemaEnsure, 42, encode_schema_ensure(1, VALID_SCHEMA));
-    let resp = dispatch(&conn, &state, &req);
+    let resp = dispatch(&session, &state, &req);
     assert!(is_permission_error(&resp), "Writer SchemaEnsure must be denied, got {:?}", resp.msg_type);
 }
 
@@ -100,28 +102,28 @@ fn writer_schema_ensure_is_denied() {
 
 #[test]
 fn schema_admin_kv_put_is_allowed() {
-    let conn = Connection::open_in_memory().unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
     let state = state_with_principal(7, named_principal("admin", vec![Role::SchemaAdmin]));
     let req = Frame::new(MessageType::KvPut, 42, encode_kv_put("k", b"v"));
-    let resp = dispatch(&conn, &state, &req);
+    let resp = dispatch(&session, &state, &req);
     assert!(is_ok(&resp), "SchemaAdmin KvPut must be allowed, got {:?}", resp.msg_type);
 }
 
 #[test]
 fn schema_admin_kv_get_is_allowed() {
-    let conn = Connection::open_in_memory().unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
     let state = state_with_principal(8, named_principal("admin", vec![Role::SchemaAdmin]));
     let req = Frame::new(MessageType::KvGet, 42, encode_kv_get("k"));
-    let resp = dispatch(&conn, &state, &req);
+    let resp = dispatch(&session, &state, &req);
     assert!(is_ok(&resp), "SchemaAdmin KvGet must be allowed, got {:?}", resp.msg_type);
 }
 
 #[test]
 fn schema_admin_schema_ensure_is_allowed() {
-    let conn = Connection::open_in_memory().unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
     let state = state_with_principal(9, named_principal("admin", vec![Role::SchemaAdmin]));
     let req = Frame::new(MessageType::SchemaEnsure, 42, encode_schema_ensure(1, VALID_SCHEMA));
-    let resp = dispatch(&conn, &state, &req);
+    let resp = dispatch(&session, &state, &req);
     assert!(is_ok(&resp), "SchemaAdmin SchemaEnsure must be allowed, got {:?}", resp.msg_type);
 }
 
@@ -129,10 +131,10 @@ fn schema_admin_schema_ensure_is_allowed() {
 
 #[test]
 fn reader_info_is_allowed() {
-    let conn = Connection::open_in_memory().unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
     let state = state_with_principal(10, named_principal("reader", vec![Role::Reader]));
     let req = Frame::new(MessageType::Info, 42, Vec::new());
-    let resp = dispatch(&conn, &state, &req);
+    let resp = dispatch(&session, &state, &req);
     assert!(is_ok(&resp), "Reader Info must be allowed, got {:?}", resp.msg_type);
 }
 
@@ -140,10 +142,10 @@ fn reader_info_is_allowed() {
 
 #[test]
 fn multi_role_reader_writer_can_write() {
-    let conn = Connection::open_in_memory().unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
     let state = state_with_principal(11, named_principal("svc", vec![Role::Reader, Role::Writer]));
     let req = Frame::new(MessageType::KvPut, 42, encode_kv_put("k", b"v"));
-    let resp = dispatch(&conn, &state, &req);
+    let resp = dispatch(&session, &state, &req);
     assert!(is_ok(&resp), "Reader+Writer must be able to write, got {:?}", resp.msg_type);
 }
 
@@ -151,15 +153,15 @@ fn multi_role_reader_writer_can_write() {
 
 #[test]
 fn loopback_only_full_access() {
-    let conn = Connection::open_in_memory().unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
     let principal = Principal { name: String::new(), kind: PrincipalKind::Anonymous, roles: vec![Role::LoopbackOnly] };
     let state = state_with_principal(12, principal);
 
     let put = Frame::new(MessageType::KvPut, 42, encode_kv_put("k", b"v"));
-    assert!(is_ok(&dispatch(&conn, &state, &put)), "LoopbackOnly KvPut");
+    assert!(is_ok(&dispatch(&session, &state, &put)), "LoopbackOnly KvPut");
 
     let ensure = Frame::new(MessageType::SchemaEnsure, 42, encode_schema_ensure(1, VALID_SCHEMA));
-    assert!(is_ok(&dispatch(&conn, &state, &ensure)), "LoopbackOnly SchemaEnsure");
+    assert!(is_ok(&dispatch(&session, &state, &ensure)), "LoopbackOnly SchemaEnsure");
 }
 
 // ─── Permission helper sanity ────────────────────────────────────────────
@@ -204,49 +206,49 @@ fn sid_from_prepare_ok(frame: &Frame) -> String {
 
 #[test]
 fn reader_execute_prepared_read_is_allowed() {
-    let conn = Connection::open_in_memory().unwrap();
-    conn.ensure_schema(VALID_SCHEMA).unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
+    session.connection().ensure_schema(VALID_SCHEMA).unwrap();
     let state = state_with_principal(20, named_principal("reader", vec![Role::Reader]));
 
     let prepare = Frame::new(MessageType::Prepare, 1, encode_prepare("User.all().collect()"));
-    let sid_frame = dispatch(&conn, &state, &prepare);
+    let sid_frame = dispatch(&session, &state, &prepare);
     assert_eq!(sid_frame.msg_type, MessageType::PrepareOk, "prepare must succeed");
     let sid = sid_from_prepare_ok(&sid_frame);
 
     let exec = Frame::new(MessageType::ExecutePrepared, 2, encode_execute_prepared(&sid, None));
-    let resp = dispatch(&conn, &state, &exec);
+    let resp = dispatch(&session, &state, &exec);
     assert!(is_ok(&resp), "Reader ExecutePrepared(read) must be allowed, got {:?}", resp.msg_type);
 }
 
 #[test]
 fn reader_execute_prepared_write_is_denied() {
-    let conn = Connection::open_in_memory().unwrap();
-    conn.ensure_schema(VALID_SCHEMA).unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
+    session.connection().ensure_schema(VALID_SCHEMA).unwrap();
     let state = state_with_principal(21, named_principal("reader", vec![Role::Reader]));
 
     let prepare = Frame::new(MessageType::Prepare, 1, encode_prepare("User { name: \"x\" }.insert()"));
-    let sid_frame = dispatch(&conn, &state, &prepare);
+    let sid_frame = dispatch(&session, &state, &prepare);
     assert_eq!(sid_frame.msg_type, MessageType::PrepareOk, "prepare write VOS must succeed");
     let sid = sid_from_prepare_ok(&sid_frame);
 
     let exec = Frame::new(MessageType::ExecutePrepared, 2, encode_execute_prepared(&sid, None));
-    let resp = dispatch(&conn, &state, &exec);
+    let resp = dispatch(&session, &state, &exec);
     assert!(is_permission_error(&resp), "Reader ExecutePrepared(write) must be denied, got {:?}", resp.msg_type);
 }
 
 #[test]
 fn writer_execute_prepared_write_is_allowed() {
-    let conn = Connection::open_in_memory().unwrap();
-    conn.ensure_schema(VALID_SCHEMA).unwrap();
+    let session = EngineSession::new(Connection::open_in_memory().unwrap());
+    session.connection().ensure_schema(VALID_SCHEMA).unwrap();
     let state = state_with_principal(22, named_principal("writer", vec![Role::Writer]));
 
     let prepare = Frame::new(MessageType::Prepare, 1, encode_prepare("User { name: \"x\" }.insert()"));
-    let sid_frame = dispatch(&conn, &state, &prepare);
+    let sid_frame = dispatch(&session, &state, &prepare);
     assert_eq!(sid_frame.msg_type, MessageType::PrepareOk, "prepare write VOS must succeed");
     let sid = sid_from_prepare_ok(&sid_frame);
 
     let exec = Frame::new(MessageType::ExecutePrepared, 2, encode_execute_prepared(&sid, None));
-    let resp = dispatch(&conn, &state, &exec);
+    let resp = dispatch(&session, &state, &exec);
     // Even though the Write stmt's ops are short-circuited to empty (prepare
     // doesn't lower DML), the dispatch dynamic gate should still let it
     // through because Writer has Permission::Write.
