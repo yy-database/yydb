@@ -56,6 +56,10 @@ __pycache__/
 # Light DB test artifacts
 projects/yydb.ts/packages/light-db/temp/
 
+# VMZ scaffolds engine dispatch hosts on build (homepage `engines` config)
+projects/yydb.ts/homepage/src/components/Code.vmz
+projects/yydb.ts/homepage/src/components/Markdown.vmz
+
 # Nifty change-logs draft index (local only — regenerate with `nifty change-logs --version X.Y.Z --write`)
 changelog/releases/*.reference.md
 
