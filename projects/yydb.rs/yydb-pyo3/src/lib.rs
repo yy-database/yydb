@@ -32,6 +32,18 @@ fn map_err(error: impl ToString) -> PyErr {
 /// Tagged JSON key exposed to the Python host contract.
 const HOST_TAGGED_JSON_KEY: &str = "$yydb";
 
+/// Canonical wire key of a file descriptor's media type.
+const CANONICAL_MEDIA_TYPE_KEY: &str = "media_type";
+
+/// Host-facing key of a file descriptor's media type.
+const HOST_MEDIA_TYPE_KEY: &str = "mediaType";
+
+/// Canonical wire key of a timestamp's UTC microsecond count.
+const CANONICAL_UTC_MICROS_KEY: &str = "utc_micros";
+
+/// Host-facing key of a timestamp's UTC microsecond count.
+const HOST_UTC_MICROS_KEY: &str = "utcMicros";
+
 /// Rewrites a host tagged object to the canonical `database` key.
 ///
 /// `yydb::types::scalar::tagged_value_from_json` reads only
@@ -45,6 +57,12 @@ fn retag_host_to_database(json: serde_json::Value) -> serde_json::Value {
                     map.insert(yydb::types::scalar::TAGGED_JSON_KEY.to_owned(), tag);
                 }
             }
+            if let Some(media_type) = map.remove(HOST_MEDIA_TYPE_KEY) {
+                map.insert(CANONICAL_MEDIA_TYPE_KEY.to_owned(), media_type);
+            }
+            if let Some(micros) = map.remove(HOST_UTC_MICROS_KEY) {
+                map.insert(CANONICAL_UTC_MICROS_KEY.to_owned(), micros);
+            }
             serde_json::Value::Object(map)
         }
         other => other,
@@ -57,6 +75,12 @@ fn retag_database_to_host(mut json: serde_json::Value) -> serde_json::Value {
     if let serde_json::Value::Object(map) = &mut json {
         if let Some(tag) = map.remove(yydb::types::scalar::TAGGED_JSON_KEY) {
             map.insert(HOST_TAGGED_JSON_KEY.to_owned(), tag);
+        }
+        if let Some(media_type) = map.remove(CANONICAL_MEDIA_TYPE_KEY) {
+            map.insert(HOST_MEDIA_TYPE_KEY.to_owned(), media_type);
+        }
+        if let Some(micros) = map.remove(CANONICAL_UTC_MICROS_KEY) {
+            map.insert(HOST_UTC_MICROS_KEY.to_owned(), micros);
         }
     }
     json
