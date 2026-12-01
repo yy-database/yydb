@@ -303,6 +303,26 @@ export interface SchemaTableDescriptor {
     readonly uniqueConstraints: UniqueConstraintDescriptor[];
 }
 
+/** Durable identity of one declared field. */
+export interface SchemaFieldIdentity {
+    readonly name: string;
+    readonly fieldId: number;
+    /** Durable virtual slot, `null` for a field durable storage never covers. */
+    readonly virtualField: number | null;
+}
+
+/**
+ * Durable identity of one declared table.
+ *
+ * Stored row records key their columns by durable field id, so a host that
+ * inspects raw row bytes maps ids back to names through this directory.
+ */
+export interface SchemaTableIdentity {
+    readonly name: string;
+    readonly typeId: number;
+    readonly fields: SchemaFieldIdentity[];
+}
+
 /** One named parameter descriptor on a {@link Statement}. */
 export interface ParameterDescriptor {
     /** Canonical parameter name (no leading `$`). */
@@ -531,6 +551,17 @@ export class Database {
             return null;
         }
         return { version, document };
+    }
+
+    /**
+     * Declared tables with their durable type and field identities.
+     *
+     * Stored row records key their columns by durable field id, so a host that
+     * inspects raw row bytes maps ids back to names through this directory.
+     * Empty before the first schema is published.
+     */
+    async schemaTables(): Promise<SchemaTableIdentity[]> {
+        return JSON.parse(this.native.schemaTables()) as SchemaTableIdentity[];
     }
 
     /**

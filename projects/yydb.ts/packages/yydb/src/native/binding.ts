@@ -18,6 +18,8 @@ export interface NativeDatabase {
     shmPath(): string | null;
     schemaVersion(): number | null;
     schemaDocument(): string | null;
+    /** Declared tables with durable type and field identities, as JSON. */
+    schemaTables(): string;
     ensureSchema(document: string): void;
     recordCount(): number;
     journalMode(): string;

@@ -10,6 +10,12 @@ use serde_json::{Value as JsonValue, json};
 /// Tagged JSON key exposed to the browser host contract.
 const HOST_TAGGED_JSON_KEY: &str = "$yydb";
 
+/// Host-facing key of a timestamp's UTC microsecond count.
+const HOST_UTC_MICROS_KEY: &str = "utcMicros";
+
+/// Canonical wire key of a timestamp's UTC microsecond count.
+const CANONICAL_UTC_MICROS_KEY: &str = "utc_micros";
+
 /// Upstream diagnostic namespace produced by `database::types::Error::code`.
 const UPSTREAM_CODE_PREFIX: &str = "database.";
 
@@ -23,6 +29,9 @@ pub(crate) fn retag_database_to_host(json: JsonValue) -> JsonValue {
         JsonValue::Object(mut map) => {
             if let Some(tag) = map.remove(database::types::scalar::TAGGED_JSON_KEY) {
                 map.insert(HOST_TAGGED_JSON_KEY.to_owned(), tag);
+            }
+            if let Some(micros) = map.remove(CANONICAL_UTC_MICROS_KEY) {
+                map.insert(HOST_UTC_MICROS_KEY.to_owned(), micros);
             }
             JsonValue::Object(map)
         }

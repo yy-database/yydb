@@ -74,16 +74,18 @@ fn yydb_scenario_vos_transaction_backup() {
     {
         let conn = Connection::open_yydx(&live_path).expect("open yydx");
         conn.ensure_schema(USER_SCHEMA).expect("ensure schema");
-        conn.begin().expect("begin transaction");
-        conn.execute_vos_write(
-            r#"User {
+        let mut transaction = conn.begin_write().expect("begin transaction");
+        transaction
+            .execute_vos_write_with_params(
+                r#"User {
                 user_id: "550e8400-e29b-41d4-a716-446655440000",
                 user_name: "ada",
                 active: true,
             }.insert()"#,
-        )
-        .expect("insert user inside the transaction");
-        conn.commit().expect("commit transaction");
+                &std::collections::BTreeMap::new(),
+            )
+            .expect("insert user inside the transaction");
+        transaction.commit().expect("commit transaction");
 
         let live_rows = conn.query_vos("User.all().collect()").expect("query live rows");
         assert_eq!(live_rows.len(), 1, "the committed VOS row must be visible");

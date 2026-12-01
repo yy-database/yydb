@@ -296,18 +296,18 @@ fn execute_vos_transaction(db_path: String, statements: Vec<(String, Bound<'_, P
         return Err(PyTypeError::new_err("transaction batch must not be empty"));
     }
     let conn = yydb::execution::engine::Connection::open(&db_path).map_err(map_err)?;
-    conn.begin().map_err(map_err)?;
+    let mut transaction = conn.begin_write().map_err(map_err)?;
     for (source, params) in &statements {
         let mut named = BTreeMap::new();
         for (key, value) in params.iter() {
             named.insert(key.extract::<String>()?, py_to_value(&value)?);
         }
-        if let Err(error) = conn.execute_vos_write_with_params(source, &named) {
-            let _ = conn.rollback();
+        if let Err(error) = transaction.execute_vos_write_with_params(source, &named) {
+            transaction.rollback();
             return Err(map_err(error));
         }
     }
-    conn.commit().map_err(map_err)
+    transaction.commit().map(|_| ()).map_err(map_err)
 }
 
 fn decode_descriptor_dict(dict: &Bound<'_, PyDict>) -> PyResult<yydb::types::FileDescriptor> {
@@ -388,11 +388,38 @@ fn read_file(py: Python<'_>, db_path: String, descriptor: &Bound<'_, PyDict>) ->
 #[pyclass(name = "Connection")]
 pub struct PyConnection {
     conn: Arc<yydb::execution::engine::Connection>,
+    /// Explicit write transaction opened by `begin()`; the engine owns
+    /// transactions through a handle, so Python keeps it alive across calls.
+    transaction: std::sync::Mutex<Option<yydb::execution::engine::WriteTxn>>,
 }
 
 impl PyConnection {
     fn from_conn(conn: yydb::execution::engine::Connection) -> Self {
-        Self { conn: Arc::new(conn) }
+        Self { conn: Arc::new(conn), transaction: std::sync::Mutex::new(None) }
+    }
+
+    /// Run `body` on the open write transaction, or report that none is open.
+    fn try_with_write_txn<T>(
+        &self,
+        body: impl FnOnce(&mut yydb::execution::engine::WriteTxn) -> PyResult<T>,
+    ) -> PyResult<Option<T>> {
+        let mut slot = self.transaction.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match slot.as_mut() {
+            Some(transaction) => body(transaction).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Run `body` on the open write transaction, failing when none is open.
+    fn with_open_write_txn(
+        &self,
+        operation: &str,
+        body: impl FnOnce(&mut yydb::execution::engine::WriteTxn) -> PyResult<()>,
+    ) -> PyResult<()> {
+        let mut slot = self.transaction.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let transaction =
+            slot.as_mut().ok_or_else(|| PyRuntimeError::new_err(format!("{operation} requires an open transaction")))?;
+        body(transaction)
     }
 
     fn restore_handle(backup: &str) -> PyResult<Self> {
@@ -448,6 +475,9 @@ impl PyConnection {
 
     /// Close the handle. Repeated calls are no-ops.
     fn close(&self) {
+        if let Some(transaction) = self.transaction.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take() {
+            transaction.rollback();
+        }
         self.conn.close();
     }
 
@@ -504,16 +534,25 @@ impl PyConnection {
 
     /// Read one record, or `None` when the key is absent.
     fn get(&self, py: Python<'_>, key: &str) -> PyResult<Option<Py<PyBytes>>> {
+        if let Some(value) = self.try_with_write_txn(|transaction| transaction.get(key).map_err(map_err))? {
+            return Ok(value.map(|octets| PyBytes::new(py, &octets).into()));
+        }
         Ok(self.conn.get(key).map_err(map_err)?.map(|octets| PyBytes::new(py, &octets).into()))
     }
 
     /// Write one record.
     fn put(&self, key: &str, value: &[u8]) -> PyResult<()> {
+        if self.try_with_write_txn(|transaction| transaction.put(key, value).map_err(map_err))?.is_some() {
+            return Ok(());
+        }
         self.conn.put(key, value).map_err(map_err)
     }
 
     /// Delete one record. Absent keys succeed silently.
     fn delete(&self, key: &str) -> PyResult<()> {
+        if self.try_with_write_txn(|transaction| transaction.delete(key).map(|_| ()).map_err(map_err))?.is_some() {
+            return Ok(());
+        }
         self.conn.write_batch(&[(key.to_owned(), None)]).map_err(map_err)
     }
 
@@ -523,7 +562,11 @@ impl PyConnection {
     /// page. Returns `(key, value)` pairs in scan order.
     #[pyo3(signature = (prefix, after = None, limit = 1000))]
     fn scan(&self, py: Python<'_>, prefix: &str, after: Option<&str>, limit: usize) -> PyResult<Vec<(String, Py<PyBytes>)>> {
-        let rows = self.conn.scan_prefix(prefix, after, limit).map_err(map_err)?;
+        let rows =
+            match self.try_with_write_txn(|transaction| transaction.scan_prefix(prefix, after, limit).map_err(map_err))? {
+                Some(rows) => rows,
+                None => self.conn.scan_prefix(prefix, after, limit).map_err(map_err)?,
+            };
         Ok(rows.into_iter().map(|(key, value)| (key, PyBytes::new(py, &value).into())).collect())
     }
 
@@ -531,37 +574,58 @@ impl PyConnection {
     ///
     /// Each entry is `(key, value)` where `value=None` deletes the key.
     fn write_batch(&self, changes: Vec<(String, Option<Vec<u8>>)>) -> PyResult<()> {
+        if self.try_with_write_txn(|transaction| transaction.write_batch(&changes).map_err(map_err))?.is_some() {
+            return Ok(());
+        }
         self.conn.write_batch(&changes).map_err(map_err)
     }
 
     /// Begin an explicit transaction, balanced by `commit()` or `rollback()`.
     fn begin(&self) -> PyResult<()> {
-        self.conn.begin().map_err(map_err)
+        let mut slot = self.transaction.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot.is_some() {
+            return Err(PyRuntimeError::new_err("transaction already open"));
+        }
+        *slot = Some(self.conn.begin_write().map_err(map_err)?);
+        Ok(())
     }
 
     /// Commit the open transaction.
     fn commit(&self) -> PyResult<()> {
-        self.conn.commit().map_err(map_err)
+        let transaction = self
+            .transaction
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+            .ok_or_else(|| PyRuntimeError::new_err("no transaction is open"))?;
+        transaction.commit().map(|_| ()).map_err(map_err)
     }
 
     /// Roll the open transaction back.
     fn rollback(&self) -> PyResult<()> {
-        self.conn.rollback().map_err(map_err)
+        let transaction = self
+            .transaction
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+            .ok_or_else(|| PyRuntimeError::new_err("no transaction is open"))?;
+        transaction.rollback();
+        Ok(())
     }
 
     /// Create a named savepoint inside the open transaction.
     fn savepoint(&self, name: &str) -> PyResult<()> {
-        self.conn.savepoint(name).map_err(map_err)
+        self.with_open_write_txn("savepoint", |transaction| transaction.savepoint(name).map_err(map_err))
     }
 
     /// Roll back to a savepoint, discarding writes made after it.
     fn rollback_to(&self, name: &str) -> PyResult<()> {
-        self.conn.rollback_to_savepoint(name).map_err(map_err)
+        self.with_open_write_txn("rollback_to", |transaction| transaction.rollback_to_savepoint(name).map_err(map_err))
     }
 
     /// Release a savepoint so it can no longer be rolled back to.
     fn release(&self, name: &str) -> PyResult<()> {
-        self.conn.release_savepoint(name).map_err(map_err)
+        self.with_open_write_txn("release", |transaction| transaction.release_savepoint(name).map_err(map_err))
     }
 
     /// Run read-only consistency probes and return the report as JSON.
@@ -571,7 +635,13 @@ impl PyConnection {
     /// truncation of an uncommitted WAL tail, and a data page that fails CRC32C
     /// stays failed. Restore from a verified backup instead.
     fn doctor(&self) -> PyResult<String> {
-        let report = self.conn.doctor().map_err(map_err)?;
+        let directory = match self.conn.resolved_contract().map_err(map_err)? {
+            Some(contract) => {
+                Some(std::sync::Arc::new(yydb::execution::engine::catalog::row_schema_directory(&contract).map_err(map_err)?))
+            }
+            None => None,
+        };
+        let report = yydb::formats::yy::row::with_row_schema(directory, || self.conn.doctor()).map_err(map_err)?;
         serde_json::to_string(&report).map_err(|error| PyRuntimeError::new_err(error.to_string()))
     }
 

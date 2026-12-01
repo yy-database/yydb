@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use database::{
-    execution::engine::{durable::DurableSession, Connection},
+    execution::engine::{Connection, durable::DurableSession},
     protocol::yy as wire,
     query::local::PreparedStatement,
     storage::local_io::{HostBlobDirectory, HostVolumeStore},
@@ -364,6 +364,35 @@ pub struct MemorySession {
     conn: Connection,
     closed: bool,
     stmts: HashMap<String, PreparedStatement>,
+    /// Explicit write transaction opened by `begin()`; the engine owns
+    /// transactions through a handle, so the session keeps it across calls.
+    transaction: std::cell::RefCell<Option<database::execution::engine::WriteTxn>>,
+}
+
+impl MemorySession {
+    /// Run `body` on the open write transaction, or report that none is open.
+    fn with_write_txn<T>(
+        &self,
+        body: impl FnOnce(&mut database::execution::engine::WriteTxn) -> database::types::Result<T>,
+    ) -> database::types::Result<Option<T>> {
+        let mut slot = self.transaction.borrow_mut();
+        match slot.as_mut() {
+            Some(transaction) => body(transaction).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Run `body` on the open write transaction, failing when none is open.
+    fn with_open_write_txn(
+        &self,
+        operation: &str,
+        body: impl FnOnce(&mut database::execution::engine::WriteTxn) -> database::types::Result<()>,
+    ) -> database::types::Result<()> {
+        let mut slot = self.transaction.borrow_mut();
+        let transaction =
+            slot.as_mut().ok_or_else(|| Error::Protocol { message: format!("{operation} requires an open transaction") })?;
+        body(transaction)
+    }
 }
 
 #[wasm_bindgen]
@@ -372,7 +401,7 @@ impl MemorySession {
     #[wasm_bindgen(constructor)]
     pub fn new() -> std::result::Result<MemorySession, JsValue> {
         Connection::open_in_memory()
-            .map(|conn| Self { conn, closed: false, stmts: HashMap::new() })
+            .map(|conn| Self { conn, closed: false, stmts: HashMap::new(), transaction: std::cell::RefCell::new(None) })
             .map_err(|err| JsValue::from_str(&err.to_string()))
     }
 
@@ -386,7 +415,7 @@ impl MemorySession {
         validate_snapshot(bytes).map_err(|err| JsValue::from_str(&err.to_string()))?;
         let conn = Connection::open_in_memory().map_err(|err| JsValue::from_str(&err.to_string()))?;
         conn.load_main_snapshot(bytes).map_err(|err| JsValue::from_str(&err.to_string()))?;
-        Ok(Self { conn, closed: false, stmts: HashMap::new() })
+        Ok(Self { conn, closed: false, stmts: HashMap::new(), transaction: std::cell::RefCell::new(None) })
     }
 
     /// Persist the database-truth VOS schema document.
@@ -404,7 +433,11 @@ impl MemorySession {
         if self.closed {
             return kv_get_json(Err(closed_session_error()));
         }
-        kv_get_json(self.conn.get(key))
+        match self.with_write_txn(|transaction| transaction.get(key)) {
+            Ok(Some(value)) => kv_get_json(Ok(value)),
+            Ok(None) => kv_get_json(self.conn.get(key)),
+            Err(error) => kv_get_json(Err(error)),
+        }
     }
 
     /// Insert or replace a raw byte record. Returns JSON `{ ok, rows, error }`.
@@ -413,7 +446,11 @@ impl MemorySession {
         if self.closed {
             return unit_result_json(Err(closed_session_error()));
         }
-        unit_result_json(self.conn.put(key, value))
+        match self.with_write_txn(|transaction| transaction.put(key, value)) {
+            Ok(Some(())) => unit_result_json(Ok(())),
+            Ok(None) => unit_result_json(self.conn.put(key, value)),
+            Err(error) => unit_result_json(Err(error)),
+        }
     }
 
     /// Remove a record by key. Returns JSON `{ ok, rows, error }`.
@@ -422,7 +459,11 @@ impl MemorySession {
         if self.closed {
             return unit_result_json(Err(closed_session_error()));
         }
-        unit_result_json(self.conn.write_batch(&[(key.to_owned(), None)]))
+        match self.with_write_txn(|transaction| transaction.delete(key).map(|_| ())) {
+            Ok(Some(())) => unit_result_json(Ok(())),
+            Ok(None) => unit_result_json(self.conn.write_batch(&[(key.to_owned(), None)])),
+            Err(error) => unit_result_json(Err(error)),
+        }
     }
 
     /// Scan keys in lexical order with a prefix, optional continuation cursor, and limit.
@@ -432,7 +473,11 @@ impl MemorySession {
         if self.closed {
             return scan_prefix_json(Err(closed_session_error()));
         }
-        scan_prefix_json(self.conn.scan_prefix(prefix, after.as_deref(), limit as usize))
+        match self.with_write_txn(|transaction| transaction.scan_prefix(prefix, after.as_deref(), limit as usize)) {
+            Ok(Some(rows)) => scan_prefix_json(Ok(rows)),
+            Ok(None) => scan_prefix_json(self.conn.scan_prefix(prefix, after.as_deref(), limit as usize)),
+            Err(error) => scan_prefix_json(Err(error)),
+        }
     }
 
     /// Commit a batch of writes or deletes atomically.
@@ -443,9 +488,14 @@ impl MemorySession {
         if self.closed {
             return unit_result_json(Err(closed_session_error()));
         }
-        match parse_write_batch(body) {
-            Ok(changes) => unit_result_json(self.conn.write_batch(&changes)),
-            Err(err) => unit_result_json(Err(err)),
+        let changes = match parse_write_batch(body) {
+            Ok(changes) => changes,
+            Err(err) => return unit_result_json(Err(err)),
+        };
+        match self.with_write_txn(|transaction| transaction.write_batch(&changes)) {
+            Ok(Some(())) => unit_result_json(Ok(())),
+            Ok(None) => unit_result_json(self.conn.write_batch(&changes)),
+            Err(error) => unit_result_json(Err(error)),
         }
     }
 
@@ -457,7 +507,13 @@ impl MemorySession {
         if self.closed {
             return compare_exchange_json(Err(closed_session_error()));
         }
-        compare_exchange_json(self.conn.compare_exchange(key, expected.as_deref(), replacement.as_deref()))
+        let exchanged =
+            self.with_write_txn(|transaction| transaction.compare_exchange(key, expected.as_deref(), replacement.as_deref()));
+        match exchanged {
+            Ok(Some(applied)) => compare_exchange_json(Ok(applied)),
+            Ok(None) => compare_exchange_json(self.conn.compare_exchange(key, expected.as_deref(), replacement.as_deref())),
+            Err(error) => compare_exchange_json(Err(error)),
+        }
     }
 
     /// Execute a VOS read pipeline and return the resulting rows.
@@ -467,7 +523,11 @@ impl MemorySession {
         if self.closed {
             return query_rows_json(Err(closed_session_error()));
         }
-        query_rows_json(self.conn.query_vos(source))
+        match self.with_write_txn(|transaction| transaction.query_vos_with_params(source, &BTreeMap::new())) {
+            Ok(Some(rows)) => query_rows_json(Ok(rows)),
+            Ok(None) => query_rows_json(self.conn.query_vos(source)),
+            Err(error) => query_rows_json(Err(error)),
+        }
     }
 
     /// Execute a VOS write program (INSERT / schema macros).
@@ -477,7 +537,11 @@ impl MemorySession {
         if self.closed {
             return unit_result_json(Err(closed_session_error()));
         }
-        unit_result_json(self.conn.execute_vos_write(source))
+        match self.with_write_txn(|transaction| transaction.execute_vos_write_with_params(source, &BTreeMap::new())) {
+            Ok(Some(())) => unit_result_json(Ok(())),
+            Ok(None) => unit_result_json(self.conn.execute_vos_write(source)),
+            Err(error) => unit_result_json(Err(error)),
+        }
     }
 
     /// Publish a new schema version with an optional rename map.
@@ -512,7 +576,17 @@ impl MemorySession {
         if self.closed {
             return unit_result_json(Err(closed_session_error()));
         }
-        unit_result_json(self.conn.begin())
+        let mut slot = self.transaction.borrow_mut();
+        if slot.is_some() {
+            return unit_result_json(Err(Error::Protocol { message: "transaction already open".to_string() }));
+        }
+        match self.conn.begin_write() {
+            Ok(transaction) => {
+                *slot = Some(transaction);
+                unit_result_json(Ok(()))
+            }
+            Err(error) => unit_result_json(Err(error)),
+        }
     }
 
     /// Commit the current transaction.
@@ -521,7 +595,10 @@ impl MemorySession {
         if self.closed {
             return unit_result_json(Err(closed_session_error()));
         }
-        unit_result_json(self.conn.commit())
+        match self.transaction.borrow_mut().take() {
+            Some(transaction) => unit_result_json(transaction.commit().map(|_| ())),
+            None => unit_result_json(Err(Error::Protocol { message: "no transaction is open".to_string() })),
+        }
     }
 
     /// Roll back the current transaction.
@@ -530,7 +607,13 @@ impl MemorySession {
         if self.closed {
             return unit_result_json(Err(closed_session_error()));
         }
-        unit_result_json(self.conn.rollback())
+        match self.transaction.borrow_mut().take() {
+            Some(transaction) => {
+                transaction.rollback();
+                unit_result_json(Ok(()))
+            }
+            None => unit_result_json(Err(Error::Protocol { message: "no transaction is open".to_string() })),
+        }
     }
 
     /// Create a named savepoint inside the open transaction.
@@ -539,7 +622,7 @@ impl MemorySession {
         if self.closed {
             return unit_result_json(Err(closed_session_error()));
         }
-        unit_result_json(self.conn.savepoint(name))
+        unit_result_json(self.with_open_write_txn("savepoint", |transaction| transaction.savepoint(name)))
     }
 
     /// Roll back to a savepoint, discarding writes made after it.
@@ -548,7 +631,7 @@ impl MemorySession {
         if self.closed {
             return unit_result_json(Err(closed_session_error()));
         }
-        unit_result_json(self.conn.rollback_to_savepoint(name))
+        unit_result_json(self.with_open_write_txn("rollbackTo", |transaction| transaction.rollback_to_savepoint(name)))
     }
 
     /// Release a savepoint so it can no longer be rolled back to.
@@ -557,7 +640,7 @@ impl MemorySession {
         if self.closed {
             return unit_result_json(Err(closed_session_error()));
         }
-        unit_result_json(self.conn.release_savepoint(name))
+        unit_result_json(self.with_open_write_txn("release", |transaction| transaction.release_savepoint(name)))
     }
 
     /// Fold the WAL into the main file (memory sessions are a no-op after flush).
@@ -706,6 +789,9 @@ impl MemorySession {
     /// Mark the session closed; further calls return closed-session errors.
     #[wasm_bindgen]
     pub fn close(&mut self) {
+        if let Some(transaction) = self.transaction.borrow_mut().take() {
+            transaction.rollback();
+        }
         self.closed = true;
         self.stmts.clear();
     }
@@ -867,6 +953,35 @@ pub struct PersistentSession {
     path: String,
     session: DurableSession,
     stmts: HashMap<String, PreparedStatement>,
+    /// Explicit write transaction opened by `begin()`; the engine owns
+    /// transactions through a handle, so the session keeps it across calls.
+    transaction: std::cell::RefCell<Option<database::execution::engine::WriteTxn>>,
+}
+
+impl PersistentSession {
+    /// Run `body` on the open write transaction, or report that none is open.
+    fn with_write_txn<T>(
+        &self,
+        body: impl FnOnce(&mut database::execution::engine::WriteTxn) -> database::types::Result<T>,
+    ) -> database::types::Result<Option<T>> {
+        let mut slot = self.transaction.borrow_mut();
+        match slot.as_mut() {
+            Some(transaction) => body(transaction).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Run `body` on the open write transaction, failing when none is open.
+    fn with_open_write_txn(
+        &self,
+        operation: &str,
+        body: impl FnOnce(&mut database::execution::engine::WriteTxn) -> database::types::Result<()>,
+    ) -> database::types::Result<()> {
+        let mut slot = self.transaction.borrow_mut();
+        let transaction =
+            slot.as_mut().ok_or_else(|| Error::Protocol { message: format!("{operation} requires an open transaction") })?;
+        body(transaction)
+    }
 }
 
 #[wasm_bindgen]
@@ -904,7 +1019,7 @@ impl PersistentSession {
     /// Build a session over a volume, hydrating from its stored image.
     fn from_volume(path: &str, volume: PersistentVolume) -> database::types::Result<Self> {
         let session = DurableSession::open(Box::new(volume))?;
-        Ok(Self { path: path.to_string(), session, stmts: HashMap::new() })
+        Ok(Self { path: path.to_string(), session, stmts: HashMap::new(), transaction: std::cell::RefCell::new(None) })
     }
 
     /// Generation of the last durable main-file publication.
@@ -923,7 +1038,7 @@ impl PersistentSession {
         validate_snapshot(bytes).map_err(|err| JsValue::from_str(&err.to_string()))?;
         let volume = open_volume_from_handles(path, handles).map_err(|err| JsValue::from_str(&err.to_string()))?;
         let session = DurableSession::restore(Box::new(volume), bytes).map_err(|err| JsValue::from_str(&err.to_string()))?;
-        Ok(Self { path: path.to_string(), session, stmts: HashMap::new() })
+        Ok(Self { path: path.to_string(), session, stmts: HashMap::new(), transaction: std::cell::RefCell::new(None) })
     }
 
     /// Persist the database-truth VOS schema document.
@@ -935,8 +1050,12 @@ impl PersistentSession {
     /// Fetch a raw byte record by key. Returns JSON `{ ok, value, error }`.
     #[wasm_bindgen(js_name = get)]
     pub fn get(&self, key: &str) -> String {
-        match self.session.connection() {
-            Ok(conn) => kv_get_json(conn.get(key)),
+        match self.with_write_txn(|transaction| transaction.get(key)) {
+            Ok(Some(value)) => kv_get_json(Ok(value)),
+            Ok(None) => match self.session.connection() {
+                Ok(conn) => kv_get_json(conn.get(key)),
+                Err(error) => kv_get_json(Err(error)),
+            },
             Err(error) => kv_get_json(Err(error)),
         }
     }
@@ -945,20 +1064,32 @@ impl PersistentSession {
     /// Returns JSON `{ ok, rows, error }`.
     #[wasm_bindgen(js_name = put)]
     pub fn put(&mut self, key: &str, value: &[u8]) -> String {
-        unit_result_json(self.session.write(|conn| conn.put(key, value)))
+        match self.with_write_txn(|transaction| transaction.put(key, value)) {
+            Ok(Some(())) => unit_result_json(Ok(())),
+            Ok(None) => unit_result_json(self.session.write(|conn| conn.put(key, value))),
+            Err(error) => unit_result_json(Err(error)),
+        }
     }
 
     /// Remove a record by key, publishing the new image.
     #[wasm_bindgen(js_name = delete)]
     pub fn delete(&mut self, key: &str) -> String {
-        unit_result_json(self.session.write(|conn| conn.write_batch(&[(key.to_owned(), None)])))
+        match self.with_write_txn(|transaction| transaction.delete(key).map(|_| ())) {
+            Ok(Some(())) => unit_result_json(Ok(())),
+            Ok(None) => unit_result_json(self.session.write(|conn| conn.write_batch(&[(key.to_owned(), None)]))),
+            Err(error) => unit_result_json(Err(error)),
+        }
     }
 
     /// Scan keys in lexical order; read-only.
     #[wasm_bindgen(js_name = scanPrefix)]
     pub fn scan_prefix(&self, prefix: &str, after: Option<String>, limit: u32) -> String {
-        match self.session.connection() {
-            Ok(conn) => scan_prefix_json(conn.scan_prefix(prefix, after.as_deref(), limit as usize)),
+        match self.with_write_txn(|transaction| transaction.scan_prefix(prefix, after.as_deref(), limit as usize)) {
+            Ok(Some(rows)) => scan_prefix_json(Ok(rows)),
+            Ok(None) => match self.session.connection() {
+                Ok(conn) => scan_prefix_json(conn.scan_prefix(prefix, after.as_deref(), limit as usize)),
+                Err(error) => scan_prefix_json(Err(error)),
+            },
             Err(error) => scan_prefix_json(Err(error)),
         }
     }
@@ -970,23 +1101,37 @@ impl PersistentSession {
             Ok(c) => c,
             Err(err) => return unit_result_json(Err(err)),
         };
-        unit_result_json(self.session.write(|conn| conn.write_batch(&changes)))
+        match self.with_write_txn(|transaction| transaction.write_batch(&changes)) {
+            Ok(Some(())) => unit_result_json(Ok(())),
+            Ok(None) => unit_result_json(self.session.write(|conn| conn.write_batch(&changes))),
+            Err(error) => unit_result_json(Err(error)),
+        }
     }
 
     /// Compare-and-swap a single key; the image is published only when the
     /// exchange applied. Returns JSON `{ ok, applied, error }`.
     #[wasm_bindgen(js_name = compareExchange)]
     pub fn compare_exchange(&mut self, key: &str, expected: Option<Vec<u8>>, replacement: Option<Vec<u8>>) -> String {
-        compare_exchange_json(
-            self.session.conditional_write(|conn| conn.compare_exchange(key, expected.as_deref(), replacement.as_deref())),
-        )
+        let exchanged =
+            self.with_write_txn(|transaction| transaction.compare_exchange(key, expected.as_deref(), replacement.as_deref()));
+        match exchanged {
+            Ok(Some(applied)) => compare_exchange_json(Ok(applied)),
+            Ok(None) => compare_exchange_json(
+                self.session.conditional_write(|conn| conn.compare_exchange(key, expected.as_deref(), replacement.as_deref())),
+            ),
+            Err(error) => compare_exchange_json(Err(error)),
+        }
     }
 
     /// Execute a VOS read pipeline; read-only.
     #[wasm_bindgen(js_name = queryVos)]
     pub fn query_vos(&self, source: &str) -> String {
-        match self.session.connection() {
-            Ok(conn) => query_rows_json(conn.query_vos(source)),
+        match self.with_write_txn(|transaction| transaction.query_vos_with_params(source, &BTreeMap::new())) {
+            Ok(Some(rows)) => query_rows_json(Ok(rows)),
+            Ok(None) => match self.session.connection() {
+                Ok(conn) => query_rows_json(conn.query_vos(source)),
+                Err(error) => query_rows_json(Err(error)),
+            },
             Err(error) => query_rows_json(Err(error)),
         }
     }
@@ -994,7 +1139,11 @@ impl PersistentSession {
     /// Execute a VOS write program, publishing the new image.
     #[wasm_bindgen(js_name = executeVosWrite)]
     pub fn execute_vos_write(&mut self, source: &str) -> String {
-        unit_result_json(self.session.write(|conn| conn.execute_vos_write(source)))
+        match self.with_write_txn(|transaction| transaction.execute_vos_write_with_params(source, &BTreeMap::new())) {
+            Ok(Some(())) => unit_result_json(Ok(())),
+            Ok(None) => unit_result_json(self.session.write(|conn| conn.execute_vos_write(source))),
+            Err(error) => unit_result_json(Err(error)),
+        }
     }
 
     /// Publish a new schema version with an optional rename map.
@@ -1021,8 +1170,18 @@ impl PersistentSession {
     /// rollback, so no publication happens here.
     #[wasm_bindgen(js_name = begin)]
     pub fn begin(&self) -> String {
+        let mut slot = self.transaction.borrow_mut();
+        if slot.is_some() {
+            return unit_result_json(Err(Error::Protocol { message: "transaction already open".to_string() }));
+        }
         match self.session.connection() {
-            Ok(conn) => unit_result_json(conn.begin()),
+            Ok(conn) => match conn.begin_write() {
+                Ok(transaction) => {
+                    *slot = Some(transaction);
+                    unit_result_json(Ok(()))
+                }
+                Err(error) => unit_result_json(Err(error)),
+            },
             Err(error) => unit_result_json(Err(error)),
         }
     }
@@ -1030,31 +1189,47 @@ impl PersistentSession {
     /// Commit the current transaction and publish the resulting image.
     #[wasm_bindgen(js_name = commit)]
     pub fn commit(&mut self) -> String {
-        unit_result_json(self.session.write(|conn| conn.commit()))
+        let transaction = self.transaction.borrow_mut().take();
+        let Some(transaction) = transaction
+        else {
+            return unit_result_json(Err(Error::Protocol { message: "no transaction is open".to_string() }));
+        };
+        match transaction.commit() {
+            // The commit landed on the connection; the durable session owns
+            // publication, so publish the committed image through its writer.
+            Ok(_) => unit_result_json(self.session.write(|_| Ok(()))),
+            Err(error) => unit_result_json(Err(error)),
+        }
     }
 
-    /// Roll back the current transaction and publish the rolled-back image.
+    /// Roll back the current transaction; the published image is unchanged.
     #[wasm_bindgen(js_name = rollback)]
     pub fn rollback(&mut self) -> String {
-        unit_result_json(self.session.write(|conn| conn.rollback()))
+        match self.transaction.borrow_mut().take() {
+            Some(transaction) => {
+                transaction.rollback();
+                unit_result_json(Ok(()))
+            }
+            None => unit_result_json(Err(Error::Protocol { message: "no transaction is open".to_string() })),
+        }
     }
 
     /// Create a named savepoint inside the open transaction, then publish.
     #[wasm_bindgen(js_name = savepoint)]
     pub fn savepoint(&mut self, name: &str) -> String {
-        unit_result_json(self.session.write(|conn| conn.savepoint(name)))
+        unit_result_json(self.with_open_write_txn("savepoint", |transaction| transaction.savepoint(name)))
     }
 
     /// Roll back to a savepoint, then publish the rolled-back image.
     #[wasm_bindgen(js_name = rollbackTo)]
     pub fn rollback_to(&mut self, name: &str) -> String {
-        unit_result_json(self.session.write(|conn| conn.rollback_to_savepoint(name)))
+        unit_result_json(self.with_open_write_txn("rollbackTo", |transaction| transaction.rollback_to_savepoint(name)))
     }
 
     /// Release a savepoint, then publish.
     #[wasm_bindgen(js_name = release)]
     pub fn release(&mut self, name: &str) -> String {
-        unit_result_json(self.session.write(|conn| conn.release_savepoint(name)))
+        unit_result_json(self.with_open_write_txn("release", |transaction| transaction.release_savepoint(name)))
     }
 
     /// Run checkpoint (WAL fold) and publish the resulting image.
@@ -1187,6 +1362,9 @@ impl PersistentSession {
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen]
     pub fn close(&mut self) -> std::result::Result<(), JsValue> {
+        if let Some(transaction) = self.transaction.borrow_mut().take() {
+            transaction.rollback();
+        }
         self.session.close().map_err(|error| JsValue::from_str(&error.to_string()))?;
         self.stmts.clear();
         Ok(())
@@ -1200,6 +1378,9 @@ impl PersistentSession {
     /// wasm surface because `JsValue` cannot be built off-target.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn close(&mut self) -> database::types::Result<()> {
+        if let Some(transaction) = self.transaction.borrow_mut().take() {
+            transaction.rollback();
+        }
         self.session.close()?;
         self.stmts.clear();
         Ok(())

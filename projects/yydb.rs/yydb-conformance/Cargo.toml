@@ -7,9 +7,9 @@ license.workspace = true
 publish = false
 
 [dev-dependencies]
-database-client = { git = "https://github.com/oovm/boost.rs.git", rev = "59f0667fbffa421db601f50cfa2d646c4d8e3dba" }
-database-execution = { git = "https://github.com/oovm/boost.rs.git", rev = "59f0667fbffa421db601f50cfa2d646c4d8e3dba" }
-database-protocol-yy = { git = "https://github.com/oovm/boost.rs.git", rev = "59f0667fbffa421db601f50cfa2d646c4d8e3dba" }
-database-server = { git = "https://github.com/oovm/boost.rs.git", rev = "59f0667fbffa421db601f50cfa2d646c4d8e3dba" }
-database-types = { git = "https://github.com/oovm/boost.rs.git", rev = "59f0667fbffa421db601f50cfa2d646c4d8e3dba" }
+database-client = { git = "https://github.com/oovm/boost.rs.git", rev = "fc1619cb3a0454875439667952fdadf74bdc7048" }
+database-execution = { git = "https://github.com/oovm/boost.rs.git", rev = "fc1619cb3a0454875439667952fdadf74bdc7048" }
+database-protocol-yy = { git = "https://github.com/oovm/boost.rs.git", rev = "fc1619cb3a0454875439667952fdadf74bdc7048" }
+database-server = { git = "https://github.com/oovm/boost.rs.git", rev = "fc1619cb3a0454875439667952fdadf74bdc7048" }
+database-types = { git = "https://github.com/oovm/boost.rs.git", rev = "fc1619cb3a0454875439667952fdadf74bdc7048" }
 serde_json = { workspace = true }

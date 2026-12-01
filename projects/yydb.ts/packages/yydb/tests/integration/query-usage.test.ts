@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { Database, YydbError } from "@yydb/yydb";
 
-import { TAG_I64, decodeStoredRow } from "../support/row-bytes.ts";
+import { TAG_I64, decodeStoredRow, fieldIdentities } from "../support/row-bytes.ts";
 
 /**
  * Usage-side VOS program surface: writes through named parameters, the Phase-1
@@ -102,9 +102,10 @@ test("named parameters cross the write boundary with their exact scalar shapes",
         assert.equal(typeof seededRow.score, "number");
 
         // The stored row keeps the wide integer verbatim in the KV view.
+        const names = await fieldIdentities(database, "P");
         const stored = await database.scan({ prefix: "__yydb/v0/row/P/", limit: 100 });
         const stored4 = stored
-            .map((row) => decodeStoredRow(row.value))
+            .map((row) => decodeStoredRow(row.value, names))
             .find((columns) => columns.get("name")?.bytes.toString("utf8") === "汉字🎉");
         assert.ok(stored4, "the seeded row must be reachable through the KV view");
         const score = stored4.get("score");

@@ -2,7 +2,27 @@
 // Tests read the stored tags here to assert placement decisions on the bytes
 // the database actually keeps, not on a JSON projection of them.
 
-export const ROW_CODEC_VERSION = 3;
+import type { Database } from "@yydb/yydb";
+
+/**
+ * Durable field ids of one declared table, mapped to their display names.
+ *
+ * Row records written with the field-id flag carry ids instead of names, so
+ * every raw-row assertion resolves the ids through the published catalog.
+ */
+export async function fieldIdentities(database: Database, table: string): Promise<Map<number, string>> {
+    const tables = await database.schemaTables();
+    const declared = tables.find((entry) => entry.name === table);
+    if (!declared) {
+        throw new Error(`table \`${table}\` is not declared by the published schema`);
+    }
+    return new Map(declared.fields.map((field) => [field.fieldId, field.name] as const));
+}
+
+export const ROW_CODEC_VERSION = 4;
+
+/** Row flag: the key table carries durable field ids instead of names. */
+export const ROW_FLAG_FIELD_IDS = 0b0000_0001;
 
 export const TAG_BOOL = 0x01;
 export const TAG_I64 = 0x02;
@@ -17,6 +37,12 @@ export const TAG_BYTES = 0x0a;
 export const TAG_VECTOR = 0x0b;
 export const TAG_OBJECT = 0x0c;
 export const TAG_FILE = 0x0d;
+export const TAG_LIST = 0x0e;
+export const TAG_NESTED_ROW = 0x0f;
+export const TAG_U64 = 0x10;
+export const TAG_UNITE = 0x11;
+export const TAG_STRUCTURE = 0x12;
+export const TAG_NAMED_ROW = 0x13;
 
 /** One stored column: its value tag and the payload bytes that follow it. */
 export interface StoredColumn {
@@ -27,31 +53,52 @@ export interface StoredColumn {
 /**
  * Decodes the column names and value tags of one stored row.
  *
- * The layout is `version | u16 column count | null bitmap | names | values`,
- * where each name is `u32 length + UTF-8` and each non-null value is a tag
- * byte plus a payload sized by that tag. `bytes` holds the value content, so
- * the `u32` length prefix of text and byte payloads is stripped.
+ * The v4 layout is `version | flags | revision | table id | u16 column count |
+ * keys | null bitmap | values`. When the field-id flag is set the key table
+ * carries `u64` durable field ids and the display names live in the schema
+ * directory, so this byte-level helper refuses instead of guessing.
  */
-export function decodeStoredRow(row: Uint8Array): Map<string, StoredColumn> {
+export function decodeStoredRow(row: Uint8Array, fieldNames?: ReadonlyMap<number, string>): Map<string, StoredColumn> {
     const bytes = Buffer.from(row);
     const version = bytes[0];
     if (version !== ROW_CODEC_VERSION) {
         throw new Error(`stored row uses codec version ${version}, expected ${ROW_CODEC_VERSION}`);
     }
     let offset = 1;
+    const flags = bytes[offset];
+    offset += 1;
+    offset += 4; // layout revision
+    offset += 8; // durable table id
     const columns = bytes.readUInt16LE(offset);
     offset += 2;
+    const fieldKeyed = (flags & ROW_FLAG_FIELD_IDS) !== 0;
+
+    const names: string[] = [];
+    if (fieldKeyed) {
+        if (!fieldNames) {
+            throw new Error("stored row is field-id keyed; pass the table's durable field identities");
+        }
+        for (let index = 0; index < columns; index += 1) {
+            const fieldId = Number(bytes.readBigUInt64LE(offset));
+            offset += 8;
+            const name = fieldNames.get(fieldId);
+            if (name === undefined) {
+                throw new Error(`stored row names field id ${fieldId}, which the table does not declare`);
+            }
+            names.push(name);
+        }
+    } else {
+        for (let index = 0; index < columns; index += 1) {
+            const length = bytes.readUInt32LE(offset);
+            offset += 4;
+            names.push(bytes.toString("utf8", offset, offset + length));
+            offset += length;
+        }
+    }
+
     const bitmapLength = Math.ceil(columns / 8);
     const bitmap = bytes.subarray(offset, offset + bitmapLength);
     offset += bitmapLength;
-
-    const names: string[] = [];
-    for (let index = 0; index < columns; index += 1) {
-        const length = bytes.readUInt32LE(offset);
-        offset += 4;
-        names.push(bytes.toString("utf8", offset, offset + length));
-        offset += length;
-    }
 
     const decoded = new Map<string, StoredColumn>();
     for (let index = 0; index < columns; index += 1) {
@@ -61,47 +108,81 @@ export function decodeStoredRow(row: Uint8Array): Map<string, StoredColumn> {
             continue;
         }
         const tag = bytes[offset];
-        offset += 1;
-        const { size, prefix } = valueLayout(bytes, offset, tag);
-        decoded.set(name, { tag, bytes: bytes.subarray(offset + prefix, offset + size) });
-        offset += size;
+        const end = valueEnd(bytes, offset + 1, tag);
+        // Text and octets keep a u32 length prefix on the wire; the helper
+        // exposes only the payload so assertions compare the stored content.
+        const prefix = tag === TAG_TEXT || tag === TAG_BYTES ? 4 : 0;
+        decoded.set(name, { tag, bytes: bytes.subarray(offset + 1 + prefix, end) });
+        offset = end;
     }
     return decoded;
 }
 
-function valueLayout(bytes: Buffer, offset: number, tag: number): { size: number; prefix: number } {
+/**
+ * Byte offset just past one tagged value whose payload starts at `offset`.
+ *
+ * Mirrors the engine's tag table; a tag whose length depends on the schema
+ * directory fails closed instead of desynchronizing the walk.
+ */
+function valueEnd(bytes: Buffer, offset: number, tag: number): number {
     switch (tag) {
         case TAG_BOOL:
-            return { size: 1, prefix: 0 };
+            return offset + 1;
         case TAG_I64:
         case TAG_F64:
         case TAG_TIME:
         case TAG_TIMESTAMP:
-            return { size: 8, prefix: 0 };
+        case TAG_U64:
+            return offset + 8;
         case TAG_DATE:
-            return { size: 4, prefix: 0 };
+            return offset + 4;
         case TAG_UUID:
-            return { size: 16, prefix: 0 };
+            return offset + 16;
         case TAG_DECIMAL:
-            return { size: 18, prefix: 0 };
+            return offset + 18;
         case TAG_TEXT:
         case TAG_BYTES:
-            return { size: 4 + bytes.readUInt32LE(offset), prefix: 4 };
+            return offset + 4 + bytes.readUInt32LE(offset);
         case TAG_VECTOR:
-            return { size: 2 + 4 + bytes.readUInt32LE(offset + 2), prefix: 0 };
+            return offset + 2 + 4 + bytes.readUInt32LE(offset + 2);
         case TAG_OBJECT:
-            return { size: 42, prefix: 0 };
+            return offset + 2 + 32 + 8;
         case TAG_FILE: {
-            const flags = bytes[offset + 40];
-            let cursor = offset + 41;
+            let cursor = offset + 32 + 8; // digest + octets
+            const flags = bytes[cursor];
+            cursor += 1;
             if ((flags & 0b01) !== 0) {
                 cursor += 4 + bytes.readUInt32LE(cursor);
             }
             if ((flags & 0b10) !== 0) {
                 cursor += 4 + bytes.readUInt32LE(cursor);
             }
-            return { size: cursor - offset + 40, prefix: 0 };
+            return cursor + 32 + 8; // manifest hash + size
         }
+        case TAG_LIST: {
+            const count = bytes.readUInt32LE(offset);
+            let cursor = offset + 4;
+            for (let index = 0; index < count; index += 1) {
+                const nested = bytes[cursor];
+                cursor = valueEnd(bytes, cursor + 1, nested);
+            }
+            return cursor;
+        }
+        case TAG_NESTED_ROW: {
+            const count = bytes.readUInt32LE(offset);
+            let cursor = offset + 4;
+            for (let index = 0; index < count; index += 1) {
+                const length = bytes.readUInt32LE(cursor);
+                cursor += 4 + length;
+                const nested = bytes[cursor];
+                cursor = valueEnd(bytes, cursor + 1, nested);
+            }
+            return cursor;
+        }
+        case TAG_UNITE:
+        case TAG_STRUCTURE:
+        case TAG_NAMED_ROW:
+            throw new Error(`value tag ${tag} needs the schema directory to size`);
         default:
             throw new Error(`stored row carries unknown value tag ${tag}`);
     }

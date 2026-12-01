@@ -8,7 +8,7 @@ import test from "node:test";
 
 import { Database } from "@yydb/yydb";
 
-import { TAG_BYTES, TAG_OBJECT, decodeStoredRow, type StoredColumn } from "../support/row-bytes.ts";
+import { TAG_BYTES, TAG_OBJECT, decodeStoredRow, fieldIdentities, type StoredColumn } from "../support/row-bytes.ts";
 
 const BLOB_SCHEMA = `table Blob {
     @@blob_id: i64,
@@ -36,10 +36,11 @@ const INLINE_NAMES = new Set(["empty", "nul", "invalid-utf8", "all-byte-values",
 const here = dirname(fileURLToPath(import.meta.url));
 
 async function storedRows(database: Database): Promise<Map<number, Map<string, StoredColumn>>> {
+    const names = await fieldIdentities(database, "Blob");
     const rows = await database.scan({ prefix: "__yydb/v0/row/Blob/", limit: 1000 });
     return new Map(
         rows.map((row) => {
-            const columns = decodeStoredRow(row.value);
+            const columns = decodeStoredRow(row.value, names);
             const id = Number(columns.get("blob_id")?.bytes.readBigInt64LE(0) ?? -1);
             return [id, columns] as const;
         }),

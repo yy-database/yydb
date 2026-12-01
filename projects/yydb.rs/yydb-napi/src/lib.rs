@@ -70,6 +70,13 @@ fn encode_rows(rows: Vec<BTreeMap<String, yydb::types::Value>>) -> Result<String
     serde_json::to_string(&mapped).map_err(|e| napi::Error::from_reason(format!("encode rows: {e}")))
 }
 
+/// Encode one scan page as a JSON array of `{ key, value }` entries.
+fn encode_scan_rows(rows: Vec<(String, Vec<u8>)>) -> Result<String> {
+    let json_rows: Vec<serde_json::Value> =
+        rows.into_iter().map(|(key, value)| serde_json::json!({ "key": key, "value": value })).collect();
+    serde_json::to_string(&json_rows).map_err(|e| napi::Error::from_reason(format!("encode scan rows: {e}")))
+}
+
 fn register_stmt(stmt: yydb::query::local::PreparedStatement) -> String {
     let id = stmt.statement_id.clone();
     STMT_REG.with(|r| {
@@ -217,6 +224,14 @@ pub struct Database {
     /// The connection is released on [`Database::close`] so the host can drop
     /// the file and writer lock without waiting for garbage collection.
     connection: Mutex<Option<Arc<yydb::execution::engine::Connection>>>,
+    /// The explicit write transaction opened by [`Database::begin`].
+    ///
+    /// The engine owns transactions through a handle instead of a
+    /// connection-level slot, so the N-API object keeps the handle alive until
+    /// `commit` / `rollback` consumes it. Every record operation routes through
+    /// this handle while it is open, which is what keeps staged writes,
+    /// conflict validation and savepoints intact across JS calls.
+    transaction: Mutex<Option<yydb::execution::engine::WriteTxn>>,
     host_adapter: Arc<NapiHostAdapter>,
 }
 
@@ -227,6 +242,35 @@ impl Database {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
             .ok_or_else(|| napi::Error::from_reason("database handle has been closed"))
+    }
+
+    /// Run `body` on the open write transaction, or report that none is open.
+    fn try_with_write_txn<T>(
+        &self,
+        body: impl FnOnce(&mut yydb::execution::engine::WriteTxn) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let mut slot = self.transaction.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match slot.as_mut() {
+            Some(transaction) => body(transaction).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Whether an explicit write transaction is currently open.
+    fn has_write_txn(&self) -> bool {
+        self.transaction.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_some()
+    }
+
+    /// Run `body` on the open write transaction, failing when none is open.
+    fn with_open_write_txn(
+        &self,
+        operation: &str,
+        body: impl FnOnce(&mut yydb::execution::engine::WriteTxn) -> Result<()>,
+    ) -> Result<()> {
+        let mut slot = self.transaction.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let transaction =
+            slot.as_mut().ok_or_else(|| napi::Error::from_reason(format!("{operation} requires an open transaction")))?;
+        body(transaction)
     }
 }
 
@@ -239,7 +283,7 @@ impl Database {
         let host_adapter = Arc::new(NapiHostAdapter::new());
         let adapter: Arc<dyn yydb::udf::HostRuntimeAdapter> = host_adapter.clone();
         connection.set_host_adapter(adapter);
-        Ok(Self { connection: Mutex::new(Some(Arc::new(connection))), host_adapter })
+        Ok(Self { connection: Mutex::new(Some(Arc::new(connection))), transaction: Mutex::new(None), host_adapter })
     }
 
     /// Open a verified backup copy: `.yydb` checks every page, `.yydx` checks
@@ -258,7 +302,7 @@ impl Database {
         let host_adapter = Arc::new(NapiHostAdapter::new());
         let adapter: Arc<dyn yydb::udf::HostRuntimeAdapter> = host_adapter.clone();
         connection.set_host_adapter(adapter);
-        Ok(Self { connection: Mutex::new(Some(Arc::new(connection))), host_adapter })
+        Ok(Self { connection: Mutex::new(Some(Arc::new(connection))), transaction: Mutex::new(None), host_adapter })
     }
 
     /// Release the file handle and its writer lock.
@@ -268,6 +312,9 @@ impl Database {
     /// returns `false`.
     #[napi]
     pub fn close(&self) -> bool {
+        if let Some(transaction) = self.transaction.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take() {
+            transaction.rollback();
+        }
         self.connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take().is_some()
     }
 
@@ -302,6 +349,43 @@ impl Database {
     #[napi]
     pub fn schema_document(&self) -> Result<Option<String>> {
         Ok(self.handle()?.schema().map_err(reason)?.map(|schema| schema.document))
+    }
+
+    /// Declared tables with their durable type and field identities, as JSON.
+    ///
+    /// Row records key their columns by durable field id, so a host that
+    /// inspects stored bytes needs this directory to map ids back to display
+    /// names. Shape:
+    /// `[{ "name": "Table", "typeId": 1, "fields": [{ "name", "fieldId", "virtualField" }] }]`.
+    #[napi]
+    pub fn schema_tables(&self) -> Result<String> {
+        let Some(contract) = self.handle()?.resolved_contract().map_err(reason)?
+        else {
+            return Ok("[]".to_owned());
+        };
+        let tables: Vec<serde_json::Value> = contract
+            .types
+            .iter()
+            .map(|declared| {
+                let fields: Vec<serde_json::Value> = declared
+                    .fields
+                    .iter()
+                    .map(|field| {
+                        serde_json::json!({
+                            "name": field.canonical_name,
+                            "fieldId": field.field_id,
+                            "virtualField": field.virtual_field_index,
+                        })
+                    })
+                    .collect();
+                serde_json::json!({
+                    "name": declared.canonical_path.join("."),
+                    "typeId": declared.type_id,
+                    "fields": fields,
+                })
+            })
+            .collect();
+        serde_json::to_string(&tables).map_err(|error| napi::Error::from_reason(format!("encode schema tables: {error}")))
     }
 
     /// Validate and publish a VOS schema document.
@@ -345,18 +429,27 @@ impl Database {
     /// Read one record, or `null` when the key is absent.
     #[napi]
     pub fn get(&self, key: String) -> Result<Option<Buffer>> {
+        if let Some(value) = self.try_with_write_txn(|transaction| transaction.get(&key).map_err(reason))? {
+            return Ok(value.map(Buffer::from));
+        }
         Ok(self.handle()?.get(&key).map_err(reason)?.map(Buffer::from))
     }
 
     /// Write one record.
     #[napi]
     pub fn put(&self, key: String, value: Buffer) -> Result<()> {
+        if self.try_with_write_txn(|transaction| transaction.put(key.clone(), value.as_ref()).map_err(reason))?.is_some() {
+            return Ok(());
+        }
         self.handle()?.put(key, value.as_ref()).map_err(reason)
     }
 
     /// Delete one record. Idempotent — absent keys silently succeed.
     #[napi]
     pub fn delete(&self, key: String) -> Result<()> {
+        if self.try_with_write_txn(|transaction| transaction.delete(&key).map(|_| ()).map_err(reason))?.is_some() {
+            return Ok(());
+        }
         self.handle()?.write_batch(&[(key, None)]).map_err(reason)
     }
 
@@ -365,17 +458,13 @@ impl Database {
     /// Returns a JSON array string: `[{ "key": "...", "value": [...] }, ...]`.
     #[napi]
     pub fn scan_prefix(&self, prefix: String, after: Option<String>, limit: u32) -> Result<String> {
+        if let Some(rows) = self.try_with_write_txn(|transaction| {
+            transaction.scan_prefix(&prefix, after.as_deref(), limit as usize).map_err(reason)
+        })? {
+            return encode_scan_rows(rows);
+        }
         let rows = self.handle()?.scan_prefix(&prefix, after.as_deref(), limit as usize).map_err(reason)?;
-        let json_rows: Vec<serde_json::Value> = rows
-            .into_iter()
-            .map(|(k, v)| {
-                serde_json::json!({
-                    "key": k,
-                    "value": v,
-                })
-            })
-            .collect();
-        serde_json::to_string(&json_rows).map_err(|e| napi::Error::from_reason(format!("encode scan rows: {e}")))
+        encode_scan_rows(rows)
     }
 
     /// Atomically write or delete many keys.
@@ -404,6 +493,9 @@ impl Database {
             };
             parsed.push((key, value));
         }
+        if self.try_with_write_txn(|transaction| transaction.write_batch(&parsed).map_err(reason))?.is_some() {
+            return Ok(());
+        }
         self.handle()?.write_batch(&parsed).map_err(reason)
     }
 
@@ -412,6 +504,11 @@ impl Database {
     /// Returns `true` on success, `false` if the current value did not match.
     #[napi]
     pub fn compare_exchange(&self, key: String, expected: Option<Buffer>, replacement: Option<Buffer>) -> Result<bool> {
+        if let Some(exchanged) = self.try_with_write_txn(|transaction| {
+            transaction.compare_exchange(&key, expected.as_deref(), replacement.as_deref()).map_err(reason)
+        })? {
+            return Ok(exchanged);
+        }
         self.handle()?.compare_exchange(&key, expected.as_deref(), replacement.as_deref()).map_err(reason)
     }
 
@@ -419,43 +516,67 @@ impl Database {
     /// The Node facade wraps these with a callback-style `transaction()` helper.
     #[napi]
     pub fn begin(&self) -> Result<()> {
-        self.handle()?.begin().map_err(reason)
+        let mut slot = self.transaction.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot.is_some() {
+            return Err(napi::Error::from_reason("transaction already open"));
+        }
+        let transaction = self.handle()?.begin_write().map_err(reason)?;
+        *slot = Some(transaction);
+        Ok(())
     }
 
     /// Commit the current transaction.
     #[napi]
     pub fn commit(&self) -> Result<()> {
-        self.handle()?.commit().map_err(reason)
+        let transaction = self
+            .transaction
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+            .ok_or_else(|| napi::Error::from_reason("no transaction is open"))?;
+        transaction.commit().map(|_| ()).map_err(reason)
     }
 
     /// Roll back the current transaction.
     #[napi]
     pub fn rollback(&self) -> Result<()> {
-        self.handle()?.rollback().map_err(reason)
+        let transaction = self
+            .transaction
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+            .ok_or_else(|| napi::Error::from_reason("no transaction is open"))?;
+        transaction.rollback();
+        Ok(())
     }
 
     /// Create a named savepoint inside the open transaction.
     #[napi]
     pub fn savepoint(&self, name: String) -> Result<()> {
-        self.handle()?.savepoint(&name).map_err(reason)
+        self.with_open_write_txn("savepoint", |transaction| transaction.savepoint(&name).map_err(reason))
     }
 
     /// Roll the open transaction back to a previously created savepoint,
     /// discarding writes made after it and every savepoint nested above.
     #[napi]
     pub fn rollback_to_savepoint(&self, name: String) -> Result<()> {
-        self.handle()?.rollback_to_savepoint(&name).map_err(reason)
+        self.with_open_write_txn("rollbackToSavepoint", |transaction| transaction.rollback_to_savepoint(&name).map_err(reason))
     }
 
     /// Release a named savepoint so it can no longer be rolled back to.
     #[napi]
     pub fn release_savepoint(&self, name: String) -> Result<()> {
-        self.handle()?.release_savepoint(&name).map_err(reason)
+        self.with_open_write_txn("releaseSavepoint", |transaction| transaction.release_savepoint(&name).map_err(reason))
     }
 
     /// Execute a VOS read pipeline and return the resulting rows.
     #[napi]
     pub fn query_vos(&self, source: String) -> Result<String> {
+        if let Some(rows) =
+            self.try_with_write_txn(|transaction| transaction.query_vos_with_params(&source, &BTreeMap::new()).map_err(reason))?
+        {
+            return encode_rows(rows);
+        }
         let rows = self.handle()?.query_vos(&source).map_err(reason)?;
         encode_rows(rows)
     }
@@ -474,6 +595,12 @@ impl Database {
             Some(json) if !json.trim().is_empty() && json.trim() != "null" => parse_params_json(&json)?,
             _ => BTreeMap::new(),
         };
+        if self
+            .try_with_write_txn(|transaction| transaction.execute_vos_write_with_params(&source, &named).map_err(reason))?
+            .is_some()
+        {
+            return Ok(());
+        }
         self.handle()?.execute_vos_write_with_params(&source, &named).map_err(reason)
     }
 
@@ -512,7 +639,14 @@ impl Database {
             Some(json) if !json.trim().is_empty() && json.trim() != "null" => parse_params_json(&json)?,
             _ => BTreeMap::new(),
         };
-        let rows = with_stmt(&statement.statement_id, |stmt| self.handle()?.query_prepared(stmt, &named).map_err(reason))?;
+        let rows = with_stmt(&statement.statement_id, |stmt| {
+            if let Some(rows) =
+                self.try_with_write_txn(|transaction| transaction.query_prepared(stmt, &named).map_err(reason))?
+            {
+                return Ok(rows);
+            }
+            self.handle()?.query_prepared(stmt, &named).map_err(reason)
+        })?;
         encode_rows(rows)
     }
 
@@ -594,9 +728,20 @@ impl Database {
     }
 
     /// Run read-only consistency probes. Returns the `DoctorReport` as JSON.
+    ///
+    /// Typed rows key their columns by durable field id, so the diagnostics read
+    /// them with the published schema directory installed on this thread; the
+    /// raw probe cannot decode those rows without it.
     #[napi]
     pub fn doctor(&self) -> Result<String> {
-        let report = self.handle()?.doctor().map_err(reason)?;
+        let handle = self.handle()?;
+        let directory = match handle.resolved_contract().map_err(reason)? {
+            Some(contract) => {
+                Some(std::sync::Arc::new(yydb::execution::engine::catalog::row_schema_directory(&contract).map_err(reason)?))
+            }
+            None => None,
+        };
+        let report = yydb::formats::yy::row::with_row_schema(directory, || handle.doctor()).map_err(reason)?;
         serde_json::to_string(&report).map_err(|e| napi::Error::from_reason(format!("serialize doctor report: {e}")))
     }
 
@@ -660,6 +805,9 @@ impl Database {
         media_type: Option<String>,
     ) -> Result<String> {
         use std::io::Cursor;
+        if self.has_write_txn() {
+            return Err(napi::Error::from_reason("putFile is not available inside an open transaction"));
+        }
         let chunk_size =
             usize::try_from(chunk_size).map_err(|_| napi::Error::from_reason("chunk_size exceeds platform pointer width"))?;
         let descriptor =
@@ -1095,6 +1243,18 @@ fn parse_udf_type(tag: &str) -> Result<yydb::udf::UdfType> {
 /// Tagged JSON key exposed to the JS host contract.
 const HOST_TAGGED_JSON_KEY: &str = "$yydb";
 
+/// Canonical wire key of a file descriptor's media type.
+const CANONICAL_MEDIA_TYPE_KEY: &str = "media_type";
+
+/// Host-facing key of a file descriptor's media type.
+const HOST_MEDIA_TYPE_KEY: &str = "mediaType";
+
+/// Canonical wire key of a timestamp's UTC microsecond count.
+const CANONICAL_UTC_MICROS_KEY: &str = "utc_micros";
+
+/// Host-facing key of a timestamp's UTC microsecond count.
+const HOST_UTC_MICROS_KEY: &str = "utcMicros";
+
 /// Rewrites a host tagged object to the canonical `database` key.
 ///
 /// `yydb::types::scalar::tagged_value_from_json` reads only
@@ -1108,6 +1268,14 @@ fn retag_host_to_database(json: serde_json::Value) -> serde_json::Value {
                     map.insert(yydb::types::scalar::TAGGED_JSON_KEY.to_owned(), tag);
                 }
             }
+            // The JS contract spells the file media type `mediaType`; the
+            // canonical wire form spells it `media_type`.
+            if let Some(media_type) = map.remove(HOST_MEDIA_TYPE_KEY) {
+                map.insert(CANONICAL_MEDIA_TYPE_KEY.to_owned(), media_type);
+            }
+            if let Some(micros) = map.remove(HOST_UTC_MICROS_KEY) {
+                map.insert(CANONICAL_UTC_MICROS_KEY.to_owned(), micros);
+            }
             serde_json::Value::Object(map)
         }
         other => other,
@@ -1120,6 +1288,12 @@ fn retag_database_to_host(mut json: serde_json::Value) -> serde_json::Value {
     if let serde_json::Value::Object(map) = &mut json {
         if let Some(tag) = map.remove(yydb::types::scalar::TAGGED_JSON_KEY) {
             map.insert(HOST_TAGGED_JSON_KEY.to_owned(), tag);
+        }
+        if let Some(media_type) = map.remove(CANONICAL_MEDIA_TYPE_KEY) {
+            map.insert(HOST_MEDIA_TYPE_KEY.to_owned(), media_type);
+        }
+        if let Some(micros) = map.remove(CANONICAL_UTC_MICROS_KEY) {
+            map.insert(HOST_UTC_MICROS_KEY.to_owned(), micros);
         }
     }
     json
