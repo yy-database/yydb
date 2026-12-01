@@ -1,6 +1,6 @@
 {
     "name": "@yydb/light-db",
-    "version": "0.1.18",
+    "version": "0.2.1",
     "description": "Light DB — browser-native YYDB database backed by Rust WASM (yydb-unknown-wasm32)",
     "type": "module",
     "main": "./dist/index.js",
