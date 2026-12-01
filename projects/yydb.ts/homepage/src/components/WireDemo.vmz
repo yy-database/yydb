@@ -56,10 +56,10 @@ export default class WireDemo {
     wireNoteLabel = "";
     _unwatchLocale = null;
 
-    onMount() {
+    async onMount() {
         this.applyLocaleCopy();
         this._unwatchLocale = watchDocumentLocale((id) => this.applyLocaleCopy(id));
-        this.encode();
+        await this.encode();
     }
 
     onDestroy() {
@@ -91,15 +91,15 @@ export default class WireDemo {
         this.bodyText = event?.target?.value ?? "";
     }
 
-    encode() {
-        const result = encodeHello(this.requestId, this.bodyText);
+    async encode() {
+        const result = await encodeHello(this.requestId, this.bodyText);
         this.hex = result.hex;
         this.decoded = "";
     }
 
-    roundtrip() {
-        this.encode();
-        this.decoded = decodeHelloHex(this.hex);
+    async roundtrip() {
+        await this.encode();
+        this.decoded = await decodeHelloHex(this.hex);
     }
 }
 </script>

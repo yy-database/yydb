@@ -1,10 +1,13 @@
-import { MsgType, decodeFrame, encodeFrame } from "@yydb/yydb-client";
+import { MsgType, decodeFrame, encodeFrame, ensureWire } from "@yydb/yydb-client";
 
 export function toHex(bytes: Uint8Array): string {
     return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join(" ");
 }
 
-export function encodeHello(requestId: number, bodyText: string): { hex: string; bytes: Uint8Array } {
+export async function encodeHello(requestId: number, bodyText: string): Promise<{ hex: string; bytes: Uint8Array }> {
+    // The wire codec lives in the wasm core, so the demo initializes it before
+    // the first frame; the call is idempotent and shared by every caller.
+    await ensureWire();
     const body = new TextEncoder().encode(bodyText);
     const bytes = encodeFrame({
         msgType: MsgType.Hello,
@@ -15,7 +18,8 @@ export function encodeHello(requestId: number, bodyText: string): { hex: string;
     return { hex: toHex(bytes), bytes };
 }
 
-export function decodeHelloHex(hex: string): string {
+export async function decodeHelloHex(hex: string): Promise<string> {
+    await ensureWire();
     const bytes = Uint8Array.from(
         hex.split(/\s+/).filter(Boolean).map((part) => Number.parseInt(part, 16)),
     );

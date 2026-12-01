@@ -27,7 +27,7 @@
         "@vmz/plugin-shiki": "0.3.12",
         "@vmz/ui": "0.3.12",
         "@vmz/ui-icons": "0.3.12",
-        "@yydb/yydb-client": "npm:@yydb/yydb-client@0.1.17",
+        "@yydb/yydb-client": "workspace:*",
         "shiki": "^3.12.2"
     },
     "devDependencies": {

@@ -3,6 +3,7 @@
 export { Client } from './client.js';
 export type { ConnectOptions } from './client.js';
 export {
+    ensureWire,
     initWire,
     MAGIC_YYDB,
     MAGIC_YYDS,
