@@ -6,10 +6,12 @@
 // the OPFS backend so every reopen builds a brand-new store over the very same
 // files.
 
-use std::collections::HashSet;
-use std::io;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::HashSet,
+    io,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
 use database::{
     storage::local_io::{FsVolumeStore, HostVolumeStore, VolumeFile},
@@ -137,8 +139,8 @@ fn yydb_opfs_a_failed_publish_is_invisible_to_the_next_instance() {
     cleanup(&path);
 
     {
-        let mut committed = open_persistent_session_with_store(path.to_str().unwrap(), Box::new(FsVolumeStore::open(&path)))
-            .expect("open");
+        let mut committed =
+            open_persistent_session_with_store(path.to_str().unwrap(), Box::new(FsVolumeStore::open(&path))).expect("open");
         assert_ok_true(&committed.ensure_schema(USER_SCHEMA));
         assert_ok_true(&committed.put("alpha", b"committed"));
         committed.close().expect("close");
@@ -147,11 +149,17 @@ fn yydb_opfs_a_failed_publish_is_invisible_to_the_next_instance() {
     // The host turns read-only after the committed publish. The row reaches the
     // in-memory engine but never the volume.
     {
-        let mut blocked =
-            open_persistent_session_with_store(path.to_str().unwrap(), Box::new(ReadOnlyStore { inner: FsVolumeStore::open(&path) }))
-                .expect("open over a read-only host");
+        let mut blocked = open_persistent_session_with_store(
+            path.to_str().unwrap(),
+            Box::new(ReadOnlyStore { inner: FsVolumeStore::open(&path) }),
+        )
+        .expect("open over a read-only host");
         let parsed = parse_json(&blocked.put("beta", b"never-durable"));
-        assert_eq!(parsed.get("ok"), Some(&serde_json::Value::Bool(false)), "a failed publish must answer with an error: {parsed}");
+        assert_eq!(
+            parsed.get("ok"),
+            Some(&serde_json::Value::Bool(false)),
+            "a failed publish must answer with an error: {parsed}"
+        );
         assert!(blocked.close().is_err(), "close must propagate the failed final publication");
     }
 

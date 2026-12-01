@@ -5,7 +5,11 @@
 //! wasm-bindgen types. No wire constant, header layout or body encoding is
 //! re-declared here.
 
-use database::{protocol::yy as wire, types::DiagnosticEnvelope, udf::{UdfType, UdfValue}};
+use database::{
+    protocol::yy as wire,
+    types::DiagnosticEnvelope,
+    udf::{UdfType, UdfValue},
+};
 use wasm_bindgen::prelude::*;
 
 use crate::session;
@@ -45,10 +49,9 @@ fn udf_value_from_json(value: &serde_json::Value) -> std::result::Result<UdfValu
     match value {
         serde_json::Value::Null => Ok(UdfValue::Null),
         serde_json::Value::Bool(value) => Ok(UdfValue::Bool(*value)),
-        serde_json::Value::Number(number) => number
-            .as_i64()
-            .map(UdfValue::I64)
-            .ok_or_else(|| JsValue::from_str("wire udf value must be an integer i64 number")),
+        serde_json::Value::Number(number) => {
+            number.as_i64().map(UdfValue::I64).ok_or_else(|| JsValue::from_str("wire udf value must be an integer i64 number"))
+        }
         serde_json::Value::String(value) => Ok(UdfValue::Text(value.clone())),
         _ => Err(JsValue::from_str("wire udf value must be null, bool, integer or string")),
     }
@@ -310,9 +313,8 @@ pub fn decode_error_body(body: &[u8]) -> std::result::Result<String, JsValue> {
         "retryable": error.retryable,
     });
     if let Some(params) = error.params {
-        json["params"] = serde_json::Value::Object(
-            params.into_iter().map(|(key, value)| (key, serde_json::Value::String(value))).collect(),
-        );
+        json["params"] =
+            serde_json::Value::Object(params.into_iter().map(|(key, value)| (key, serde_json::Value::String(value))).collect());
     }
     Ok(json.to_string())
 }

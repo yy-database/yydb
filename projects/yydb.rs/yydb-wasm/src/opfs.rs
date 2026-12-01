@@ -496,9 +496,8 @@ mod host_store {
     impl HostBlobDirectory for BlobDirectoryHandle {
         fn list(&mut self) -> Result<Vec<String>> {
             let value = self.call("list", &[])?;
-            let entries: Array = value
-                .dyn_into()
-                .map_err(|_| Error::Io(std::io::Error::other("blob directory list() must return an array")))?;
+            let entries: Array =
+                value.dyn_into().map_err(|_| Error::Io(std::io::Error::other("blob directory list() must return an array")))?;
             let mut out = Vec::with_capacity(entries.length() as usize);
             for entry in entries.iter() {
                 let Some(hash) = entry.as_string()

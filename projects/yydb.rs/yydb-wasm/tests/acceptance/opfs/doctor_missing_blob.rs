@@ -52,8 +52,8 @@ fn yydb_opfs_a_missing_segment_is_reported_by_the_directory_port() {
     cleanup(&path);
 
     {
-        let volume =
-            PersistentVolume::open_with_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path)).expect("open");
+        let volume = PersistentVolume::open_with_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path))
+            .expect("open");
         volume.publish_blob("dddd0004", b"segment").expect("publish");
         assert_eq!(volume.list_blobs().expect("list"), vec!["dddd0004".to_owned()]);
     }
@@ -62,8 +62,8 @@ fn yydb_opfs_a_missing_segment_is_reported_by_the_directory_port() {
     let root = database::storage::local_io::FsVolumeStore::open(&path).blob_root();
     std::fs::remove_file(root.join("dd").join("dddd0004.blob")).expect("drop the segment behind the volume's back");
 
-    let reopened =
-        PersistentVolume::open_with_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path)).expect("reopen");
+    let reopened = PersistentVolume::open_with_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path))
+        .expect("reopen");
     assert_eq!(reopened.list_blobs().expect("list"), Vec::<String>::new(), "the directory must not invent a segment");
     assert_eq!(reopened.read_blob("dddd0004").expect("read"), None, "a missing segment must read as absent");
     cleanup(&path);

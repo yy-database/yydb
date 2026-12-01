@@ -14,9 +14,11 @@
 //   hydrates the image and passes `doctor`, or refuses with `Corrupt`
 // - a healthy publish after the fault heals the volume
 
-use std::io;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::{
+    io,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
 use database::{
     execution::engine::Connection,
@@ -135,12 +137,13 @@ fn yydb_opfs_a_rejected_write_keeps_the_committed_image() {
 
     let committed = main_image("kept");
     {
-        let volume =
-            PersistentVolume::open(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &switch))).expect("open the volume");
+        let volume = PersistentVolume::open(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &switch)))
+            .expect("open the volume");
         volume.publish_main(&committed).expect("publish the committed image");
     }
     let generation = {
-        let volume = PersistentVolume::open(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &switch))).expect("reopen");
+        let volume =
+            PersistentVolume::open(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &switch))).expect("reopen");
         volume.generation()
     };
 
@@ -154,7 +157,8 @@ fn yydb_opfs_a_rejected_write_keeps_the_committed_image() {
     }
 
     {
-        let reopened = PersistentVolume::open(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &switch))).expect("reopen");
+        let reopened =
+            PersistentVolume::open(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &switch))).expect("reopen");
         assert_eq!(reopened.read_main().expect("read main"), Some(committed.clone()), "the committed image must survive");
         assert_eq!(reopened.generation(), generation);
     }
@@ -250,10 +254,7 @@ fn yydb_opfs_a_torn_write_is_detected_instead_of_silently_accepted() {
             assert!(report.contains("\"ok\":true"), "a torn image must not be served as healthy: {report}");
             session.close().expect("close");
         }
-        Err(error) => assert!(
-            matches!(error, Error::Corrupt(_)),
-            "a torn image must be reported as corrupt, got {error}"
-        ),
+        Err(error) => assert!(matches!(error, Error::Corrupt(_)), "a torn image must be reported as corrupt, got {error}"),
     }
 
     // The next publish over a healthy host restores a usable volume.
@@ -280,9 +281,10 @@ fn yydb_opfs_a_damaged_main_file_is_refused_and_rebuilt() {
     bytes[0..5].copy_from_slice(b"JUNK\0");
     std::fs::write(&path, &bytes).expect("damage the main file");
 
-    let error = open_persistent_session_with_store(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &FaultSwitch::default())))
-        .err()
-        .expect("a damaged image must not open");
+    let error =
+        open_persistent_session_with_store(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &FaultSwitch::default())))
+            .err()
+            .expect("a damaged image must not open");
     assert!(matches!(error, Error::Corrupt(_) | Error::Unsupported(_)), "expected a structural refusal, got {error}");
 
     // A volume whose header cannot be parsed has no committed generation left
@@ -305,16 +307,16 @@ fn yydb_opfs_a_corrupt_wal_sidecar_does_not_block_main_recovery() {
 
     let committed = main_image("kept");
     {
-        let volume =
-            PersistentVolume::open(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &FaultSwitch::default()))).expect("open");
+        let volume = PersistentVolume::open(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &FaultSwitch::default())))
+            .expect("open");
         volume.publish_main(&committed).expect("publish main");
         volume.publish_wal(b"YYWL half-written frame").expect("publish a broken sidecar");
     }
 
     // The sidecar is replayed by whoever owns WAL recovery, so the binding must
     // hand the bytes back untouched instead of deciding they are fine.
-    let reopened =
-        PersistentVolume::open(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &FaultSwitch::default()))).expect("reopen");
+    let reopened = PersistentVolume::open(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &FaultSwitch::default())))
+        .expect("reopen");
     assert_eq!(reopened.read_wal().expect("read wal"), Some(b"YYWL half-written frame".to_vec()));
     assert_eq!(reopened.read_main().expect("read main"), Some(committed.clone()));
     let conn = hydrate(&committed).expect("the committed image must hydrate");
@@ -331,8 +333,11 @@ fn yydb_opfs_an_uncommitted_session_is_invisible_after_a_crash() {
     cleanup(&path);
 
     {
-        let mut session = open_persistent_session_with_store(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &FaultSwitch::default())))
-            .expect("open");
+        let mut session = open_persistent_session_with_store(
+            path.to_str().unwrap(),
+            Box::new(FaultyStore::new(&path, &FaultSwitch::default())),
+        )
+        .expect("open");
         assert!(!path.exists(), "opening an empty volume must not create a main file");
         assert_ok_true(&session.ensure_schema(USER_SCHEMA));
         assert_ok_true(&session.put("visible", b"row"));
@@ -340,8 +345,9 @@ fn yydb_opfs_an_uncommitted_session_is_invisible_after_a_crash() {
         std::mem::forget(session);
     }
 
-    let reopened = open_persistent_session_with_store(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &FaultSwitch::default())))
-        .expect("reopen");
+    let reopened =
+        open_persistent_session_with_store(path.to_str().unwrap(), Box::new(FaultyStore::new(&path, &FaultSwitch::default())))
+            .expect("reopen");
     assert!(reopened.get("visible").contains("\"ok\":true"), "a committed row must survive the crash");
     cleanup(&path);
 }

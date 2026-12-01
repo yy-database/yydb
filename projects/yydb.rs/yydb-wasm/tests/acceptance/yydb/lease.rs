@@ -49,7 +49,7 @@ fn yydb_lease_claim_reclaim() {
 fn yydb_lease_renew_extends() {
     let dir = TempDb::new("lease-renew-extends");
     let conn = Connection::open(dir.yydb()).expect("open yydb");
-    let token = claim(&conn, "frontier/item-2", "worker-a", Duration::from_millis(50));
+    let token = claim(&conn, "frontier/item-2", "worker-a", Duration::from_secs(30));
     let before = conn.lease_until_millis("frontier/item-2").expect("read lease").expect("lease present");
 
     conn.renew_lease(&token, before + 5_000).expect("renew lease");

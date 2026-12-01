@@ -56,12 +56,9 @@ fn yydb_opfs_yydx_session_opens_with_a_directory() {
     let path = temp_yydx("blob-open");
     cleanup(&path);
 
-    let mut session = open_persistent_session_with_store_and_directory(
-        path.to_str().unwrap(),
-        fs_store(&path),
-        fs_blob_directory(&path),
-    )
-    .expect("a directory port opens the blob volume");
+    let mut session =
+        open_persistent_session_with_store_and_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path))
+            .expect("a directory port opens the blob volume");
     assert!(!path.exists(), "opening an empty volume must not create a main file");
     session.close().expect("close");
     cleanup(&path);
@@ -74,16 +71,16 @@ fn yydb_opfs_crash_after_blob_publish_keeps_the_committed_image() {
 
     let committed = main_image("kept");
     {
-        let volume =
-            PersistentVolume::open_with_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path)).expect("open");
+        let volume = PersistentVolume::open_with_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path))
+            .expect("open");
         volume.publish_main(&committed).expect("publish the committed image");
         volume.publish_blob("aaaa0001", b"segment").expect("publish one segment");
         // Simulated crash: the volume disappears with its handles, before any
         // main image that would reference the new segment is published.
     }
 
-    let reopened =
-        PersistentVolume::open_with_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path)).expect("reopen");
+    let reopened = PersistentVolume::open_with_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path))
+        .expect("reopen");
     assert_eq!(reopened.read_main().expect("read main"), Some(committed), "the committed image must survive");
     assert_eq!(
         reopened.list_blobs().expect("enumerate segments"),
@@ -99,7 +96,8 @@ fn yydb_opfs_unpublished_blob_is_never_visible() {
     let path = temp_yydx("blob-unpublished");
     cleanup(&path);
 
-    let volume = PersistentVolume::open_with_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path)).expect("open");
+    let volume =
+        PersistentVolume::open_with_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path)).expect("open");
     assert_eq!(volume.list_blobs().expect("enumerate"), Vec::<String>::new(), "an empty volume holds no segments");
     assert_eq!(volume.read_blob("bbbb0002").expect("read"), None);
 
@@ -115,7 +113,8 @@ fn yydb_opfs_blob_publish_refuses_a_different_body_for_the_same_hash() {
     let path = temp_yydx("blob-cas");
     cleanup(&path);
 
-    let volume = PersistentVolume::open_with_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path)).expect("open");
+    let volume =
+        PersistentVolume::open_with_directory(path.to_str().unwrap(), fs_store(&path), fs_blob_directory(&path)).expect("open");
     volume.publish_blob("cccc0003", b"first").expect("first publish");
     volume.publish_blob("cccc0003", b"first").expect("a repeated identical body is idempotent");
     let error = volume.publish_blob("cccc0003", b"other").expect_err("the same hash cannot carry a different body");

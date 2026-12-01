@@ -8,7 +8,11 @@ fn named_bootstrap() -> AuthBootstrap {
     AuthBootstrap {
         tokens: vec![(
             "t-svc".to_owned(),
-            Principal { name: "svc-worker-07".to_owned(), kind: PrincipalKind::Service, roles: vec![database_server::yydb::Role::Writer] },
+            Principal {
+                name: "svc-worker-07".to_owned(),
+                kind: PrincipalKind::Service,
+                roles: vec![database_server::yydb::Role::Writer],
+            },
         )],
     }
 }
